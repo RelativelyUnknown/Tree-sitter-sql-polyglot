@@ -10,7 +10,8 @@ jobs:
   # OIDC trusted publishing: no NPM_TOKEN exists anywhere. npm exchanges the
   # short-lived GitHub Actions OIDC token (id-token: write) for a publish
   # token scoped to this exact repo/workflow/run, valid for minutes only.
-  # Requires a Trusted Publisher configured on npmjs.com for this package
+  # Requires a Trusted Publisher configured on npmjs.com for this package and for
+  # every @relativelyunknown/tree-sitter-sql-polyglot-<dialect> package
   # (org=RelativelyUnknown, repo=tree-sitter-sql-polyglot, workflow=publish.yml).
   npm-publish:
     runs-on: ubuntu-latest
@@ -30,10 +31,18 @@ jobs:
       # ships with the setup-node version pin.
       - run: npm install -g npm@latest
       - run: npm ci
-      - name: Package size is within budget
+      # Inflates every grammar and writes the dialects' bundled highlights, which staging copies.
+      - run: node scripts/inflate-parsers.js
+      - run: node scripts/stage-packages.js npm
+      - name: Package sizes are within budget
         run: |
           npm pack --pack-destination "$RUNNER_TEMP"
+          for dir in packages/npm/*/; do npm pack "$dir" --pack-destination "$RUNNER_TEMP"; done
           node scripts/check-sizes.js npm "$RUNNER_TEMP"/*.tgz
+      # The base package does not depend on the dialects, but publish them first so that
+      # a user who sees the new base version can already install its dialects.
+      - name: Publish the dialects
+        run: for dir in packages/npm/*/; do (cd "$dir" && npm publish --access public --provenance); done
       - run: npm publish --access public --provenance
 
   # Same OIDC pattern via crates-io-auth-action: no CARGO_REGISTRY_TOKEN

@@ -287,7 +287,10 @@ jobs:
               fi ;;
             node)
               npm ci
-              node --test bindings/node/binding_test.js bindings/node/binding_postgres_test.js ;;
+              # The base is ANSI only; the postgres tests need its own package (scripts/stage-packages.js).
+              node scripts/stage-packages.js npm postgres
+              npm install --no-save ./packages/npm/postgres
+              node --test bindings/node/binding_test.js bindings/node/binding_postgres_test.js bindings/node/binding_missing_dialect_test.js ;;
             python)
               # The base is ANSI only; every dialect is its own package (scripts/stage-packages.js).
               node scripts/stage-packages.js python

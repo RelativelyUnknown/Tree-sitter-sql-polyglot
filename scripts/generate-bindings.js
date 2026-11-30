@@ -12,6 +12,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 
+import { GYP_CFLAGS_CONDITIONS, LANGUAGE_TYPE_TAG_DECL } from './stage-packages.js';
+
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const GO_MODULE = readFileSync(`${ROOT}/go.mod`, 'utf8').match(/^module\s+(\S+)/m)[1];
@@ -265,14 +267,9 @@ ${compileCalls}
   writeFileSync(`${ROOT}/bindings/rust/build.rs`, content);
 }
 
-// ── Node: bindings/node/binding.cc + binding_<dialect>.cc ───────────────────
-// One native addon per dialect (own NODE_API_MODULE), so index.js can load
-// just one instead of all 22.
-const LANGUAGE_TYPE_TAG_DECL = `// "tree-sitter", "language" hashed with BLAKE2
-const napi_type_tag LANGUAGE_TYPE_TAG = {
-    0x8AF2E5212AD58ABF, 0xD5006CAD83ABBA16
-};`;
-
+// ── Node: bindings/node/binding.cc ──────────────────────────────────────────
+// Base only. Each dialect is its own package with its own native addon
+// (scripts/stage-packages.js generates its binding.cc and binding.gyp).
 {
   const content = `#include <napi.h>
 
@@ -295,43 +292,10 @@ NODE_API_MODULE(tree_sitter_sql_binding, Init)
   writeFileSync(`${ROOT}/bindings/node/binding.cc`, content);
 }
 
-for (const d of DIALECTS) {
-  const content = `#include <napi.h>
-
-typedef struct TSLanguage TSLanguage;
-
-extern "C" TSLanguage *${d.cSymbol}();
-
-${LANGUAGE_TYPE_TAG_DECL}
-
-Napi::Object Init(Napi::Env env, Napi::Object exports) {
-    exports["name"] = Napi::String::New(env, "${d.grammarName}");
-    auto language = Napi::External<TSLanguage>::New(env, ${d.cSymbol}());
-    language.TypeTag(&LANGUAGE_TYPE_TAG);
-    exports["language"] = language;
-    return exports;
-}
-
-NODE_API_MODULE(tree_sitter_sql_${d.ident}_binding, Init)
-`;
-  writeFileSync(`${ROOT}/bindings/node/binding_${d.ident}.cc`, content);
-}
-
 // ── Node: binding.gyp ────────────────────────────────────────────────────────
-// One node-gyp target per dialect (+ base); see index.js for why.
+// Base target only; a dialect's own package carries its own binding.gyp.
 {
-  const cflagsConditions = `            "conditions": [
-                ["OS!='win'", {
-                    "cflags_c": [
-                        "-std=c11",
-                    ],
-                }, {  # OS == "win"
-                    "cflags_c": [
-                      "/std:c11",
-                      "/utf-8",
-                    ],
-                }],
-            ],`;
+  const cflagsConditions = GYP_CFLAGS_CONDITIONS;
 
   const baseTarget = `        {
             "target_name": "tree_sitter_sql_binding",
@@ -347,23 +311,9 @@ NODE_API_MODULE(tree_sitter_sql_${d.ident}_binding, Init)
 ${cflagsConditions}
         }`;
 
-  const dialectTargets = DIALECTS.map((d) => `        {
-            "target_name": "tree_sitter_sql_${d.ident}_binding",
-            "dependencies": [
-                "<!(node -p \\"require('node-addon-api').targets\\"):node_addon_api_except",
-            ],
-            "include_dirs": ["${d.dir}/src"],
-            "sources": [
-                "bindings/node/binding_${d.ident}.cc",
-                "${d.dir}/src/parser.c",
-                "${d.dir}/src/scanner.c",
-            ],
-${cflagsConditions}
-        }`).join(',\n');
-
   const content = `{
     "targets": [
-${[baseTarget, dialectTargets].join(',\n')}
+${baseTarget}
     ]
 }
 `;
@@ -371,12 +321,13 @@ ${[baseTarget, dialectTargets].join(',\n')}
 }
 
 // ── Node: bindings/node/index.js ────────────────────────────────────────────
-// Each dialect's `language` is a lazy, self-caching getter: the addon loads
-// only when `.language` is first read.
+// The base grammar is bundled. Each dialect is its own package
+// (@relativelyunknown/tree-sitter-sql-polyglot-<dialect>, see scripts/stage-packages.js), required
+// lazily on first access, so importing a dialect export is free and a missing package is reported
+// with the command that installs it.
 {
-  const isBunImports = DIALECTS.map((d) => `const ${d.ident}Bun = isBun ? await import(\`\${root}/prebuilds/\${process.platform}-\${process.arch}/tree_sitter_sql_${d.ident}_binding.node\`) : null;`).join('\n');
-
-  const dialectExports = DIALECTS.map((d) => `export const ${d.ident} = lazyDialect("${d.grammarName}", "tree_sitter_sql_${d.ident}_binding", () => ${d.ident}Bun, "${d.dir}");`).join('\n');
+  const dialectExports = DIALECTS.map((d) =>
+    `export const ${d.ident} = lazyDialect("${d.grammarName}", "${d.ident}");`).join('\n');
 
   const content = `import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -385,10 +336,10 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const isBun = typeof process.versions.bun === "string";
-const require = isBun ? null : createRequire(import.meta.url);
+const require = createRequire(import.meta.url);
 
-// node-gyp-build always resolves to the alphabetically first .node file,
-// which breaks with 23 targets. Mirror its search order for one exact name.
+// node-gyp-build always resolves to the alphabetically first .node file;
+// mirror its search order for one exact name.
 function loadTarget(targetName) {
   const candidates = [
     join(root, "build", "Release", \`\${targetName}.node\`),
@@ -416,42 +367,37 @@ function lazyQuery(object, prop, path) {
   });
 }
 
-function lazyDialect(grammarName, targetName, getBunBinding, dir) {
-  const dialect = { name: grammarName };
-  // The bundled query is the base + parent-chain + dialect highlights with
-  // whatever this dialect's grammar lacks removed (scripts/bundle-highlights.js),
-  // so it compiles against \`dialect.language\` on its own.
-  lazyQuery(dialect, "HIGHLIGHTS_QUERY", \`\${root}/\${dir}/queries/highlights.bundled.scm\`);
-  // Pass the dialect object itself to parser.setLanguage(), like the default
-  // export: node-tree-sitter caches per-language node classes on that object
-  // (built from nodeTypeInfo), which it can't do on the bare \`language\` value.
-  Object.defineProperty(dialect, "nodeTypeInfo", {
-    configurable: true,
-    enumerable: true,
-    get() {
-      let value;
-      try {
-        value = JSON.parse(readFileSync(\`\${root}/\${dir}/src/node-types.json\`, "utf8"));
-      } catch { }
-      Object.defineProperty(dialect, "nodeTypeInfo", { value, enumerable: true, configurable: true });
-      return value;
+// A dialect lives in its own package, tree-sitter-sql-polyglot-<dialect>.
+function requireDialect(dialect) {
+  const pkg = \`@relativelyunknown/tree-sitter-sql-polyglot-\${dialect}\`;
+  try {
+    return require(pkg);
+  } catch (e) {
+    if (e?.code === "MODULE_NOT_FOUND" && String(e.message).includes(pkg)) {
+      throw new Error(\`the \${dialect} dialect is not installed; install it with: npm install \${pkg}\`, { cause: e });
     }
-  });
-  Object.defineProperty(dialect, "language", {
-    configurable: true,
-    enumerable: true,
-    get() {
-      // Bun needs statically analyzable import() calls to find .node files
-      // at build time, so it can't use loadTarget()'s dynamic require().
-      const value = (isBun ? getBunBinding() : loadTarget(targetName)).language;
-      Object.defineProperty(dialect, "language", { value, enumerable: true, configurable: true });
-      return value;
-    }
-  });
-  return dialect;
+    throw e;
+  }
 }
 
-${isBunImports}
+// Pass the dialect object itself to parser.setLanguage(), like the default
+// export: node-tree-sitter caches per-language node classes on that object
+// (built from nodeTypeInfo), which it can't do on the bare \`language\` value.
+function lazyDialect(grammarName, dialect) {
+  const object = { name: grammarName };
+  for (const prop of ["language", "nodeTypeInfo", "HIGHLIGHTS_QUERY"]) {
+    Object.defineProperty(object, prop, {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const value = requireDialect(dialect)[prop];
+        Object.defineProperty(object, prop, { value, enumerable: true, configurable: true });
+        return value;
+      }
+    });
+  }
+  return object;
+}
 
 const binding = isBun
   // Support \`bun build --compile\` by being statically analyzable enough to find the .node file at build-time

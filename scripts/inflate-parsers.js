@@ -24,9 +24,14 @@ const DIALECT_DIRS = [
 
 const FILES = ['parser.c', 'node-types.json'];
 
+// `inflate-parsers.js base` inflates only the base grammar: that is all the published base package
+// ships, since every dialect is its own package. With no argument every grammar is inflated, which
+// is what a git checkout needs.
+const only = process.argv.slice(2);
+
 let failed = false;
 
-for (const name of ['base', ...DIALECT_DIRS]) {
+for (const name of only.length ? only : ['base', ...DIALECT_DIRS]) {
   const dir = name === 'base' ? ROOT : join(ROOT, name);
 
   for (const file of FILES) {
@@ -57,5 +62,7 @@ if (failed) {
 // The per-dialect highlights.bundled.scm files are generated from the
 // hand-written queries plus node-types.json, and gitignored the same way.
 // An installed npm package has no sources and ships them prebuilt instead.
-const { hasSources, writeBundles } = await import('./bundle-highlights.js');
-if (hasSources()) writeBundles();
+if (!only.length) {
+  const { hasSources, writeBundles } = await import('./bundle-highlights.js');
+  if (hasSources()) writeBundles();
+}

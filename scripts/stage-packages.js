@@ -3,7 +3,7 @@
  * Builds one self-contained package directory per dialect under packages/<ecosystem>/<dialect>/.
  * The root package is ANSI only; each dialect is its own registry package (see docs/packaging.md).
  *
- *   node scripts/stage-packages.js [python] [dialect...]
+ *   node scripts/stage-packages.js [python|npm] [dialect...]
  *
  * The dialect list comes from the root tree-sitter.json (every grammar whose path is not "."), so
  * there is no extra list to keep in sync. Staged files are build outputs and gitignored. A staged
@@ -32,6 +32,25 @@ export const DIALECTS = registered.grammars
   }));
 
 const SCANNER_INCLUDE = '#include "../../src/scanner.c"';
+
+// Shared with scripts/generate-bindings.js, which writes the base package's copies.
+export const LANGUAGE_TYPE_TAG_DECL = `// "tree-sitter", "language" hashed with BLAKE2
+const napi_type_tag LANGUAGE_TYPE_TAG = {
+    0x8AF2E5212AD58ABF, 0xD5006CAD83ABBA16
+};`;
+
+export const GYP_CFLAGS_CONDITIONS = `            "conditions": [
+                ["OS!='win'", {
+                    "cflags_c": [
+                        "-std=c11",
+                    ],
+                }, {  # OS == "win"
+                    "cflags_c": [
+                      "/std:c11",
+                      "/utf-8",
+                    ],
+                }],
+            ],`;
 
 function put(file, content) {
   mkdirSync(dirname(file), { recursive: true });
@@ -290,9 +309,237 @@ function stagePython(d) {
   copy(join(ROOT, d.dir, 'queries', 'highlights.bundled.scm'), join(pkg, 'highlights.scm'));
 }
 
+// ── npm ─────────────────────────────────────────────────────────────────────
+
+const NPM_SCOPE = '@relativelyunknown';
+
+function npmPackageJson(d) {
+  const pkg = {
+    name: `${NPM_SCOPE}/tree-sitter-sql-polyglot-${d.ident}`,
+    version: VERSION,
+    description: `The ${d.grammarName} dialect of tree-sitter-sql-polyglot`,
+    main: 'index.js',
+    types: 'index.d.ts',
+    scripts: {
+      install: 'node inflate.js && node-gyp-build',
+      prebuildify: 'prebuildify --napi --strip',
+    },
+    author: 'relativelyunknown',
+    license: 'MIT',
+    dependencies: { 'node-addon-api': '^7.1.0', 'node-gyp-build': '^4.8.0' },
+    devDependencies: { 'node-gyp': '^12.0.0', prebuildify: '^6.0.0' },
+    peerDependencies: { 'tree-sitter': '^0.25.1' },
+    peerDependenciesMeta: { 'tree-sitter': { optional: true } },
+    gypfile: true,
+    repository: {
+      type: 'git',
+      url: 'git+https://github.com/RelativelyUnknown/Tree-sitter-sql-polyglot.git',
+    },
+    keywords: ['parser', 'sql', 'tree-sitter', d.ident],
+    // Only the compressed blobs ship; inflate.js writes parser.c and node-types.json on install.
+    files: [
+      'binding.cc', 'binding.gyp', 'index.js', 'index.d.ts', 'inflate.js', 'prebuilds/**',
+      'queries/highlights.bundled.scm',
+      'src/*.br', 'src/scanner.c', 'src/base_scanner.c', 'src/tree_sitter/*',
+    ],
+  };
+  return `${JSON.stringify(pkg, null, 2)}\n`;
+}
+
+function npmBindingCc(d) {
+  return `#include <napi.h>
+
+typedef struct TSLanguage TSLanguage;
+
+extern "C" TSLanguage *${d.cSymbol}();
+
+${LANGUAGE_TYPE_TAG_DECL}
+
+Napi::Object Init(Napi::Env env, Napi::Object exports) {
+    exports["name"] = Napi::String::New(env, "${d.grammarName}");
+    auto language = Napi::External<TSLanguage>::New(env, ${d.cSymbol}());
+    language.TypeTag(&LANGUAGE_TYPE_TAG);
+    exports["language"] = language;
+    return exports;
+}
+
+NODE_API_MODULE(tree_sitter_sql_${d.ident}_binding, Init)
+`;
+}
+
+function npmBindingGyp(d) {
+  return `{
+    "targets": [
+        {
+            "target_name": "tree_sitter_sql_${d.ident}_binding",
+            "dependencies": [
+                "<!(node -p \\"require('node-addon-api').targets\\"):node_addon_api_except",
+            ],
+            "include_dirs": ["src"],
+            "sources": [
+                "binding.cc",
+                "src/parser.c",
+                "src/scanner.c",
+            ],
+${GYP_CFLAGS_CONDITIONS}
+        }
+    ]
+}
+`;
+}
+
+function npmIndexJs(d) {
+  return `// ${d.grammarName}: the ${d.ident} dialect of tree-sitter-sql-polyglot.
+// Pass this object itself to parser.setLanguage(): node-tree-sitter caches per-language node
+// classes on it (built from nodeTypeInfo), which it can't do on the bare \`language\` value.
+const { existsSync, readFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+const TARGET = "tree_sitter_sql_${d.ident}_binding";
+
+// node-gyp-build's search order: a local build first, then a prebuild.
+function loadTarget() {
+  const candidates = [
+    join(__dirname, "build", "Release", \`\${TARGET}.node\`),
+    join(__dirname, "build", "Debug", \`\${TARGET}.node\`),
+    join(__dirname, "prebuilds", \`\${process.platform}-\${process.arch}\`, \`\${TARGET}.node\`),
+  ];
+  for (const file of candidates) {
+    if (existsSync(file)) return require(file);
+  }
+  throw new Error(\`No native build found for "\${TARGET}". Looked in:\\n  \${candidates.join("\\n  ")}\`);
+}
+
+function lazy(prop, read) {
+  Object.defineProperty(dialect, prop, {
+    configurable: true,
+    enumerable: true,
+    get() {
+      let value;
+      try {
+        value = read();
+      } catch (e) {
+        if (prop === "language") throw e;
+      }
+      Object.defineProperty(dialect, prop, { value, enumerable: true, configurable: true });
+      return value;
+    },
+  });
+}
+
+const dialect = { name: "${d.grammarName}" };
+lazy("language", () => loadTarget().language);
+lazy("nodeTypeInfo", () => JSON.parse(readFileSync(join(__dirname, "src", "node-types.json"), "utf8")));
+lazy("HIGHLIGHTS_QUERY", () => readFileSync(join(__dirname, "queries", "highlights.bundled.scm"), "utf8"));
+
+module.exports = dialect;
+`;
+}
+
+function npmIndexDts(d) {
+  return `type BaseNode = {
+  type: string;
+  named: boolean;
+};
+
+type ChildNode = {
+  multiple: boolean;
+  required: boolean;
+  types: BaseNode[];
+};
+
+type NodeInfo =
+  | (BaseNode & {
+      subtypes: BaseNode[];
+    })
+  | (BaseNode & {
+      fields: { [name: string]: ChildNode };
+      children: ChildNode[];
+    });
+
+/**
+ * The ${d.grammarName} dialect, loaded lazily on first access to \`language\`.
+ * Pass the object itself to \`parser.setLanguage(dialect)\`.
+ */
+declare const dialect: {
+  /** The grammar name, \`"${d.grammarName}"\`. */
+  name: string;
+
+  /**
+   * The inner language object.
+   * @private
+   */
+  language: unknown;
+
+  /** The content of this dialect's \`node-types.json\` file. */
+  nodeTypeInfo: NodeInfo[];
+
+  /** The syntax highlighting query for this dialect. */
+  HIGHLIGHTS_QUERY?: string;
+};
+
+export = dialect;
+`;
+}
+
+const NPM_INFLATE = `// Writes src/parser.c and src/node-types.json from the shipped Brotli blobs.
+const { brotliDecompressSync } = require("node:zlib");
+const { existsSync, readFileSync, statSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+
+for (const file of ["parser.c", "node-types.json"]) {
+  const out = join(__dirname, "src", file);
+  const blob = \`\${out}.br\`;
+  if (!existsSync(blob)) {
+    console.error(\`missing \${blob}\`);
+    process.exit(1);
+  }
+  if (existsSync(out) && statSync(out).mtimeMs >= statSync(blob).mtimeMs) continue;
+  writeFileSync(out, brotliDecompressSync(readFileSync(blob)));
+}
+`;
+
+function npmReadme(d) {
+  return `# ${NPM_SCOPE}/tree-sitter-sql-polyglot-${d.ident}
+
+The ${d.grammarName} dialect of [tree-sitter-sql-polyglot](https://github.com/relativelyunknown/tree-sitter-sql-polyglot),
+as its own package.
+
+\`\`\`bash
+npm install ${NPM_SCOPE}/tree-sitter-sql-polyglot-${d.ident} tree-sitter
+\`\`\`
+
+\`\`\`js
+import Parser from "tree-sitter";
+import ${d.ident} from "${NPM_SCOPE}/tree-sitter-sql-polyglot-${d.ident}";
+
+const parser = new Parser();
+parser.setLanguage(${d.ident});
+\`\`\`
+
+The base package re-exports it lazily (\`import { ${d.ident} } from "${NPM_SCOPE}/tree-sitter-sql-polyglot"\`)
+once this package is installed. This package is self-contained: it does not need the base package.
+`;
+}
+
+function stageNpm(d) {
+  const out = join(ROOT, 'packages', 'npm', d.ident);
+  rmSync(out, { recursive: true, force: true });
+  copySources(d, out);
+  put(join(out, 'package.json'), npmPackageJson(d));
+  put(join(out, 'binding.cc'), npmBindingCc(d));
+  put(join(out, 'binding.gyp'), npmBindingGyp(d));
+  put(join(out, 'index.js'), npmIndexJs(d));
+  put(join(out, 'index.d.ts'), npmIndexDts(d));
+  put(join(out, 'inflate.js'), NPM_INFLATE);
+  put(join(out, 'README.md'), npmReadme(d));
+  copy(join(ROOT, 'LICENSE'), join(out, 'LICENSE'));
+  copy(join(ROOT, d.dir, 'queries', 'highlights.bundled.scm'), join(out, 'queries', 'highlights.bundled.scm'));
+}
+
 // ── CLI ─────────────────────────────────────────────────────────────────────
 
-const STAGERS = { python: stagePython };
+const STAGERS = { python: stagePython, npm: stageNpm };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
