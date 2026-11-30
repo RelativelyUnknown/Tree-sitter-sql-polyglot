@@ -4,8 +4,20 @@ title: Usage
 
 # Usage
 
-Every package has the ANSI base grammar plus the 22 dialects. Dialects you don't use are never
-compiled or loaded.
+The base package is **ANSI only**. Each of the 22 dialects is its own package, so you install and
+compile only the ones you use. Each dialect package is self-contained: it does not need the base.
+
+| | Base only | Base + some dialects | Everything |
+|---|---|---|---|
+| Python | `pip install tree-sitter-sql-polyglot` | `pip install "tree-sitter-sql-polyglot[postgres,teradata]"` | `pip install "tree-sitter-sql-polyglot[all]"` |
+| Node | `npm i @relativelyunknown/tree-sitter-sql-polyglot` | `npm i @relativelyunknown/tree-sitter-sql-polyglot @relativelyunknown/tree-sitter-sql-polyglot-postgres` | one `npm i` per dialect |
+| Rust | `tree-sitter-sql-polyglot = "0.2"` | `features = ["postgres", "teradata"]` | `features = ["full"]` |
+| Go, Swift, C/CMake | unchanged, see below | | |
+
+Upgrading from 0.1.x: a plain install used to include every dialect. It no longer does. Add `[all]`
+(Python), the dialect packages (Node) or the `full` feature (Rust) to get the old behaviour; the
+code that reads a dialect does not change. A dialect that is not installed fails with an error that
+names the package to install.
 
 A dialect has the same name everywhere: `postgres` is the Cargo feature, the npm export, the Python
 `language_postgres()` suffix and the Go subpackage. Swift and CMake capitalize it
@@ -15,7 +27,7 @@ A dialect has the same name everywhere: `postgres` is the Cargo feature, the npm
 ## Python
 
 ```bash
-pip install tree-sitter-sql-polyglot
+pip install "tree-sitter-sql-polyglot[postgres]"
 ```
 
 ```python
@@ -28,13 +40,15 @@ parser = Parser(Language(tree_sitter_sql.language_postgres()))  # a dialect
 tree = parser.parse(b"SELECT * FROM users WHERE id = 1")
 ```
 
-`import tree_sitter_sql` loads only the base grammar. Each dialect is a separate extension module,
-loaded the first time you call its `language_*()` function.
+`import tree_sitter_sql` loads only the base grammar. A dialect's `language_*()` function imports its
+own package (`tree_sitter_sql_postgres`) the first time you call it, and you can also use that
+package directly: `tree_sitter_sql_postgres.language()`. Without the extra, the call raises an
+`ImportError` that says `pip install "tree-sitter-sql-polyglot[postgres]"`.
 
 ## Node.js
 
 ```bash
-npm install @relativelyunknown/tree-sitter-sql-polyglot
+npm install @relativelyunknown/tree-sitter-sql-polyglot @relativelyunknown/tree-sitter-sql-polyglot-postgres
 ```
 
 ```js
@@ -52,15 +66,18 @@ Pass the dialect object itself to `setLanguage`, not `postgres.language`. node-t
 per-language data on the object you give it, and the bare `language` value can't hold it, so
 reading the tree crashes.
 
-Each dialect is its own native addon, loaded the first time it's used.
+Each dialect is its own package with its own native addon, loaded the first time you read
+`postgres.language`. Reading a dialect whose package is not installed throws an error that names the
+`npm install` command. npm has no extras, so you install the dialect packages yourself.
 
 ## Rust
 
-Base is always compiled. Dialects are Cargo features, all off by default; `full` turns on all 22.
+Base is always compiled. Each dialect is its own crate (`tree-sitter-sql-polyglot-postgres`) that
+the feature of the same name pulls in; all are off by default and `full` turns on all 22.
 
 ```toml
 [dependencies]
-tree-sitter-sql-polyglot = { version = "0.1", features = ["postgres"] }
+tree-sitter-sql-polyglot = { version = "0.2", features = ["postgres"] }
 tree-sitter = "0.25"
 ```
 
@@ -77,8 +94,9 @@ let tree = parser.parse("SELECT * FROM users WHERE id = 1", None).unwrap();
 Each dialect also has `NODE_TYPES_<DIALECT>` and `HIGHLIGHTS_QUERY_<DIALECT>` behind the same
 feature.
 
-Building from a git checkout instead of crates.io needs Node, which the build script uses to
-generate the dialect highlight queries.
+Building from a git checkout instead of crates.io needs Node: run `node scripts/inflate-parsers.js`
+and `node scripts/stage-packages.js cargo` first, which write the dialect highlight queries and copy
+each dialect crate's blobs into place.
 
 ## Go
 

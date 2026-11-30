@@ -1,7 +1,7 @@
 [package]
 name = "tree-sitter-sql-polyglot"
 description = "Tree-sitter Grammar for SQL"
-version = "0.1.2"
+version = "0.2.0"
 authors = ["relativelyunknown"]
 license = "MIT"
 readme = "README.md"
@@ -13,85 +13,107 @@ autoexamples = false
 
 build = "bindings/rust/build.rs"
 # Cargo doesn't allow `include` and `exclude` together (exclude is silently
-# ignored if both are set), so each dialect's src/ entry is spelled out
-# explicitly rather than a blanket "src/*" glob: only the Brotli-compressed
-# *.br blobs (committed), scanner.c, and the tree_sitter/*.h ABI headers ship
-# in the crate. The raw generated parser.c/node-types.json are huge, almost
-# entirely redundant text (LR tables / repeated node-shape descriptions);
-# build.rs inflates the committed .br blobs back into real files before
-# compiling (see scripts/compress-parsers.js / scripts/inflate-parsers.js).
-# grammar.json isn't read by any binding, so it's never included at all.
+# ignored if both are set), so the shipped files are spelled out: only the
+# Brotli-compressed *.br blobs (committed), scanner.c, and the tree_sitter/*.h
+# ABI headers of the ANSI base. The raw generated parser.c/node-types.json are
+# huge, almost entirely redundant text (LR tables / repeated node-shape
+# descriptions); build.rs inflates the committed .br blobs back into real
+# files before compiling (see scripts/compress-parsers.js). Dialects are not
+# part of this crate: each is its own crate under packages/cargo/<dialect>
+# (see scripts/stage-packages.js), pulled in by the feature of the same name.
 include = [
     "/LICENSE", "bindings/rust/*", "/grammar.js", "/grammar/**", "queries/*",
     "src/*.br", "src/scanner.c", "src/tree_sitter/*",
-    "spark/src/*.br", "spark/src/scanner.c", "spark/src/tree_sitter/*", "spark/queries/*",
-    "postgres/src/*.br", "postgres/src/scanner.c", "postgres/src/tree_sitter/*", "postgres/queries/*",
-    "mysql/src/*.br", "mysql/src/scanner.c", "mysql/src/tree_sitter/*", "mysql/queries/*",
-    "databricks/src/*.br", "databricks/src/scanner.c", "databricks/src/tree_sitter/*", "databricks/queries/*",
-    "snowflake/src/*.br", "snowflake/src/scanner.c", "snowflake/src/tree_sitter/*", "snowflake/queries/*",
-    "bigquery/src/*.br", "bigquery/src/scanner.c", "bigquery/src/tree_sitter/*", "bigquery/queries/*",
-    "mariadb/src/*.br", "mariadb/src/scanner.c", "mariadb/src/tree_sitter/*", "mariadb/queries/*",
-    "sqlite/src/*.br", "sqlite/src/scanner.c", "sqlite/src/tree_sitter/*", "sqlite/queries/*",
-    "hive/src/*.br", "hive/src/scanner.c", "hive/src/tree_sitter/*", "hive/queries/*",
-    "oracle/src/*.br", "oracle/src/scanner.c", "oracle/src/tree_sitter/*", "oracle/queries/*",
-    "db2/src/*.br", "db2/src/scanner.c", "db2/src/tree_sitter/*", "db2/queries/*",
-    "tsql/src/*.br", "tsql/src/scanner.c", "tsql/src/tree_sitter/*", "tsql/queries/*",
-    "duckdb/src/*.br", "duckdb/src/scanner.c", "duckdb/src/tree_sitter/*", "duckdb/queries/*",
-    "trino/src/*.br", "trino/src/scanner.c", "trino/src/tree_sitter/*", "trino/queries/*",
-    "athena/src/*.br", "athena/src/scanner.c", "athena/src/tree_sitter/*", "athena/queries/*",
-    "redshift/src/*.br", "redshift/src/scanner.c", "redshift/src/tree_sitter/*", "redshift/queries/*",
-    "clickhouse/src/*.br", "clickhouse/src/scanner.c", "clickhouse/src/tree_sitter/*", "clickhouse/queries/*",
-    "flink/src/*.br", "flink/src/scanner.c", "flink/src/tree_sitter/*", "flink/queries/*",
-    "cockroachdb/src/*.br", "cockroachdb/src/scanner.c", "cockroachdb/src/tree_sitter/*", "cockroachdb/queries/*",
-    "spanner/src/*.br", "spanner/src/scanner.c", "spanner/src/tree_sitter/*", "spanner/queries/*",
-    "teradata/src/*.br", "teradata/src/scanner.c", "teradata/src/tree_sitter/*", "teradata/queries/*",
-    "hana/src/*.br", "hana/src/scanner.c", "hana/src/tree_sitter/*", "hana/queries/*",
 ]
 
 [lib]
 path = "bindings/rust/lib.rs"
 
-# One feature per dialect extension; base (LANGUAGE/NODE_TYPES/HIGHLIGHTS_QUERY)
-# is always compiled and needs no feature. Enabling a dialect's feature is what
-# makes build.rs compile that dialect's parser.c at all (see build.rs) and
-# lib.rs expose its LANGUAGE_*/NODE_TYPES_*/HIGHLIGHTS_QUERY_* consts (see
-# lib.rs) - so `cargo build --no-default-features --features postgres` only
-# ever builds base + postgres, not all 22. `full` is a convenience feature for
-# everything at once. Regenerate this list (and lib.rs/build.rs) via
-# scripts/generate-bindings.js whenever a dialect is added or removed.
+# The base (LANGUAGE/NODE_TYPES/HIGHLIGHTS_QUERY) is always compiled and needs
+# no feature. Each dialect is an optional dependency on its own crate; enabling
+# the feature of the same name pulls that crate in and re-exports its
+# LANGUAGE_*/NODE_TYPES_*/HIGHLIGHTS_QUERY_* constants (see lib.rs), so
+# `cargo build --no-default-features --features postgres` builds base +
+# postgres only. `full` enables every dialect. The generated regions below are
+# rewritten by scripts/generate-bindings.js whenever a dialect is added or
+# removed or the version is bumped.
 [features]
 default = []
+# BEGIN generated: dialect features (scripts/generate-bindings.js)
 full = [
-    "spark", "postgres", "mysql", "databricks", "snowflake", "bigquery",
-    "mariadb", "sqlite", "hive", "oracle", "db2", "tsql", "duckdb", "trino",
-    "athena", "redshift", "clickhouse", "flink", "cockroachdb", "spanner",
-    "teradata", "hana",
+    "spark",
+    "postgres",
+    "mysql",
+    "databricks",
+    "snowflake",
+    "bigquery",
+    "mariadb",
+    "sqlite",
+    "hive",
+    "oracle",
+    "db2",
+    "tsql",
+    "duckdb",
+    "trino",
+    "athena",
+    "redshift",
+    "clickhouse",
+    "flink",
+    "cockroachdb",
+    "spanner",
+    "teradata",
+    "hana",
 ]
-spark = []
-postgres = []
-mysql = []
-databricks = []
-snowflake = []
-bigquery = []
-mariadb = []
-sqlite = []
-hive = []
-oracle = []
-db2 = []
-tsql = []
-duckdb = []
-trino = []
-athena = []
-redshift = []
-clickhouse = []
-flink = []
-cockroachdb = []
-spanner = []
-teradata = []
-hana = []
+spark = ["dep:tree-sitter-sql-polyglot-spark"]
+postgres = ["dep:tree-sitter-sql-polyglot-postgres"]
+mysql = ["dep:tree-sitter-sql-polyglot-mysql"]
+databricks = ["dep:tree-sitter-sql-polyglot-databricks"]
+snowflake = ["dep:tree-sitter-sql-polyglot-snowflake"]
+bigquery = ["dep:tree-sitter-sql-polyglot-bigquery"]
+mariadb = ["dep:tree-sitter-sql-polyglot-mariadb"]
+sqlite = ["dep:tree-sitter-sql-polyglot-sqlite"]
+hive = ["dep:tree-sitter-sql-polyglot-hive"]
+oracle = ["dep:tree-sitter-sql-polyglot-oracle"]
+db2 = ["dep:tree-sitter-sql-polyglot-db2"]
+tsql = ["dep:tree-sitter-sql-polyglot-tsql"]
+duckdb = ["dep:tree-sitter-sql-polyglot-duckdb"]
+trino = ["dep:tree-sitter-sql-polyglot-trino"]
+athena = ["dep:tree-sitter-sql-polyglot-athena"]
+redshift = ["dep:tree-sitter-sql-polyglot-redshift"]
+clickhouse = ["dep:tree-sitter-sql-polyglot-clickhouse"]
+flink = ["dep:tree-sitter-sql-polyglot-flink"]
+cockroachdb = ["dep:tree-sitter-sql-polyglot-cockroachdb"]
+spanner = ["dep:tree-sitter-sql-polyglot-spanner"]
+teradata = ["dep:tree-sitter-sql-polyglot-teradata"]
+hana = ["dep:tree-sitter-sql-polyglot-hana"]
+# END generated: dialect features
 
 [dependencies]
 tree-sitter-language = "0.1"
+# BEGIN generated: dialect dependencies (scripts/generate-bindings.js)
+tree-sitter-sql-polyglot-spark = { version = "=0.2.0", path = "packages/cargo/spark", optional = true }
+tree-sitter-sql-polyglot-postgres = { version = "=0.2.0", path = "packages/cargo/postgres", optional = true }
+tree-sitter-sql-polyglot-mysql = { version = "=0.2.0", path = "packages/cargo/mysql", optional = true }
+tree-sitter-sql-polyglot-databricks = { version = "=0.2.0", path = "packages/cargo/databricks", optional = true }
+tree-sitter-sql-polyglot-snowflake = { version = "=0.2.0", path = "packages/cargo/snowflake", optional = true }
+tree-sitter-sql-polyglot-bigquery = { version = "=0.2.0", path = "packages/cargo/bigquery", optional = true }
+tree-sitter-sql-polyglot-mariadb = { version = "=0.2.0", path = "packages/cargo/mariadb", optional = true }
+tree-sitter-sql-polyglot-sqlite = { version = "=0.2.0", path = "packages/cargo/sqlite", optional = true }
+tree-sitter-sql-polyglot-hive = { version = "=0.2.0", path = "packages/cargo/hive", optional = true }
+tree-sitter-sql-polyglot-oracle = { version = "=0.2.0", path = "packages/cargo/oracle", optional = true }
+tree-sitter-sql-polyglot-db2 = { version = "=0.2.0", path = "packages/cargo/db2", optional = true }
+tree-sitter-sql-polyglot-tsql = { version = "=0.2.0", path = "packages/cargo/tsql", optional = true }
+tree-sitter-sql-polyglot-duckdb = { version = "=0.2.0", path = "packages/cargo/duckdb", optional = true }
+tree-sitter-sql-polyglot-trino = { version = "=0.2.0", path = "packages/cargo/trino", optional = true }
+tree-sitter-sql-polyglot-athena = { version = "=0.2.0", path = "packages/cargo/athena", optional = true }
+tree-sitter-sql-polyglot-redshift = { version = "=0.2.0", path = "packages/cargo/redshift", optional = true }
+tree-sitter-sql-polyglot-clickhouse = { version = "=0.2.0", path = "packages/cargo/clickhouse", optional = true }
+tree-sitter-sql-polyglot-flink = { version = "=0.2.0", path = "packages/cargo/flink", optional = true }
+tree-sitter-sql-polyglot-cockroachdb = { version = "=0.2.0", path = "packages/cargo/cockroachdb", optional = true }
+tree-sitter-sql-polyglot-spanner = { version = "=0.2.0", path = "packages/cargo/spanner", optional = true }
+tree-sitter-sql-polyglot-teradata = { version = "=0.2.0", path = "packages/cargo/teradata", optional = true }
+tree-sitter-sql-polyglot-hana = { version = "=0.2.0", path = "packages/cargo/hana", optional = true }
+# END generated: dialect dependencies
 
 [build-dependencies]
 cc = "~1.2.1"

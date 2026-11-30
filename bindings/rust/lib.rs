@@ -1,5 +1,8 @@
-//! This crate provides Sql language support for the [tree-sitter][] parsing library,
-//! plus every independently compiled dialect extension (see the `LANGUAGE_*` constants).
+//! This crate provides the ANSI SQL language support for the [tree-sitter][] parsing library.
+//!
+//! Each dialect is its own crate, `tree-sitter-sql-polyglot-<dialect>`, and a Cargo feature of the
+//! same name turns it on and re-exports its `LANGUAGE_*`, `NODE_TYPES_*` and `HIGHLIGHTS_QUERY_*`
+//! constants from here (`features = ["postgres"]`, or `full` for every dialect).
 //!
 //! Typically, you will use the [LANGUAGE][] constant to add this language to a
 //! tree-sitter [Parser][], and then use the parser to parse some code:
@@ -23,50 +26,6 @@ use tree_sitter_language::LanguageFn;
 
 extern "C" {
     fn tree_sitter_sql() -> *const ();
-    #[cfg(feature = "spark")]
-    fn tree_sitter_spark_sql() -> *const ();
-    #[cfg(feature = "postgres")]
-    fn tree_sitter_postgres_sql() -> *const ();
-    #[cfg(feature = "mysql")]
-    fn tree_sitter_mysql_sql() -> *const ();
-    #[cfg(feature = "databricks")]
-    fn tree_sitter_databricks_sql() -> *const ();
-    #[cfg(feature = "snowflake")]
-    fn tree_sitter_snowflake_sql() -> *const ();
-    #[cfg(feature = "bigquery")]
-    fn tree_sitter_bigquery_sql() -> *const ();
-    #[cfg(feature = "mariadb")]
-    fn tree_sitter_mariadb_sql() -> *const ();
-    #[cfg(feature = "sqlite")]
-    fn tree_sitter_sqlite_sql() -> *const ();
-    #[cfg(feature = "hive")]
-    fn tree_sitter_hive_sql() -> *const ();
-    #[cfg(feature = "oracle")]
-    fn tree_sitter_oracle_sql() -> *const ();
-    #[cfg(feature = "db2")]
-    fn tree_sitter_db2_sql() -> *const ();
-    #[cfg(feature = "tsql")]
-    fn tree_sitter_tsql() -> *const ();
-    #[cfg(feature = "duckdb")]
-    fn tree_sitter_duckdb_sql() -> *const ();
-    #[cfg(feature = "trino")]
-    fn tree_sitter_trino_sql() -> *const ();
-    #[cfg(feature = "athena")]
-    fn tree_sitter_athena_sql() -> *const ();
-    #[cfg(feature = "redshift")]
-    fn tree_sitter_redshift_sql() -> *const ();
-    #[cfg(feature = "clickhouse")]
-    fn tree_sitter_clickhouse_sql() -> *const ();
-    #[cfg(feature = "flink")]
-    fn tree_sitter_flink_sql() -> *const ();
-    #[cfg(feature = "cockroachdb")]
-    fn tree_sitter_cockroachdb_sql() -> *const ();
-    #[cfg(feature = "spanner")]
-    fn tree_sitter_spanner_sql() -> *const ();
-    #[cfg(feature = "teradata")]
-    fn tree_sitter_teradata_sql() -> *const ();
-    #[cfg(feature = "hana")]
-    fn tree_sitter_hana_sql() -> *const ();
 }
 
 /// The tree-sitter [`LanguageFn`][LanguageFn] for this grammar.
@@ -82,312 +41,136 @@ pub const NODE_TYPES: &str = include_str!(concat!(env!("OUT_DIR"), "/base_node-t
 pub const HIGHLIGHTS_QUERY: &str = include_str!("../../queries/highlights.scm");
 
 #[cfg(feature = "spark")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the spark_sql dialect.
-pub const LANGUAGE_SPARK: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_spark_sql) };
-
-#[cfg(feature = "spark")]
-/// The content of the `node-types.json` file for the spark_sql dialect.
-pub const NODE_TYPES_SPARK: &str = include_str!(concat!(env!("OUT_DIR"), "/spark_node-types.json"));
-
-#[cfg(feature = "spark")]
-/// The syntax highlighting query for the spark_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_SPARK: &str = include_str!("../../spark/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_spark::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_SPARK, LANGUAGE as LANGUAGE_SPARK,
+    NODE_TYPES as NODE_TYPES_SPARK,
+};
 
 #[cfg(feature = "postgres")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the postgres_sql dialect.
-pub const LANGUAGE_POSTGRES: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_postgres_sql) };
-
-#[cfg(feature = "postgres")]
-/// The content of the `node-types.json` file for the postgres_sql dialect.
-pub const NODE_TYPES_POSTGRES: &str = include_str!(concat!(env!("OUT_DIR"), "/postgres_node-types.json"));
-
-#[cfg(feature = "postgres")]
-/// The syntax highlighting query for the postgres_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_POSTGRES: &str = include_str!("../../postgres/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_postgres::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_POSTGRES, LANGUAGE as LANGUAGE_POSTGRES,
+    NODE_TYPES as NODE_TYPES_POSTGRES,
+};
 
 #[cfg(feature = "mysql")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the mysql_sql dialect.
-pub const LANGUAGE_MYSQL: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_mysql_sql) };
-
-#[cfg(feature = "mysql")]
-/// The content of the `node-types.json` file for the mysql_sql dialect.
-pub const NODE_TYPES_MYSQL: &str = include_str!(concat!(env!("OUT_DIR"), "/mysql_node-types.json"));
-
-#[cfg(feature = "mysql")]
-/// The syntax highlighting query for the mysql_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_MYSQL: &str = include_str!("../../mysql/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_mysql::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_MYSQL, LANGUAGE as LANGUAGE_MYSQL,
+    NODE_TYPES as NODE_TYPES_MYSQL,
+};
 
 #[cfg(feature = "databricks")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the databricks_sql dialect.
-pub const LANGUAGE_DATABRICKS: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_databricks_sql) };
-
-#[cfg(feature = "databricks")]
-/// The content of the `node-types.json` file for the databricks_sql dialect.
-pub const NODE_TYPES_DATABRICKS: &str = include_str!(concat!(env!("OUT_DIR"), "/databricks_node-types.json"));
-
-#[cfg(feature = "databricks")]
-/// The syntax highlighting query for the databricks_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_DATABRICKS: &str = include_str!("../../databricks/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_databricks::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_DATABRICKS, LANGUAGE as LANGUAGE_DATABRICKS,
+    NODE_TYPES as NODE_TYPES_DATABRICKS,
+};
 
 #[cfg(feature = "snowflake")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the snowflake_sql dialect.
-pub const LANGUAGE_SNOWFLAKE: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_snowflake_sql) };
-
-#[cfg(feature = "snowflake")]
-/// The content of the `node-types.json` file for the snowflake_sql dialect.
-pub const NODE_TYPES_SNOWFLAKE: &str = include_str!(concat!(env!("OUT_DIR"), "/snowflake_node-types.json"));
-
-#[cfg(feature = "snowflake")]
-/// The syntax highlighting query for the snowflake_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_SNOWFLAKE: &str = include_str!("../../snowflake/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_snowflake::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_SNOWFLAKE, LANGUAGE as LANGUAGE_SNOWFLAKE,
+    NODE_TYPES as NODE_TYPES_SNOWFLAKE,
+};
 
 #[cfg(feature = "bigquery")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the bigquery_sql dialect.
-pub const LANGUAGE_BIGQUERY: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_bigquery_sql) };
-
-#[cfg(feature = "bigquery")]
-/// The content of the `node-types.json` file for the bigquery_sql dialect.
-pub const NODE_TYPES_BIGQUERY: &str = include_str!(concat!(env!("OUT_DIR"), "/bigquery_node-types.json"));
-
-#[cfg(feature = "bigquery")]
-/// The syntax highlighting query for the bigquery_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_BIGQUERY: &str = include_str!("../../bigquery/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_bigquery::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_BIGQUERY, LANGUAGE as LANGUAGE_BIGQUERY,
+    NODE_TYPES as NODE_TYPES_BIGQUERY,
+};
 
 #[cfg(feature = "mariadb")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the mariadb_sql dialect.
-pub const LANGUAGE_MARIADB: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_mariadb_sql) };
-
-#[cfg(feature = "mariadb")]
-/// The content of the `node-types.json` file for the mariadb_sql dialect.
-pub const NODE_TYPES_MARIADB: &str = include_str!(concat!(env!("OUT_DIR"), "/mariadb_node-types.json"));
-
-#[cfg(feature = "mariadb")]
-/// The syntax highlighting query for the mariadb_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_MARIADB: &str = include_str!("../../mariadb/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_mariadb::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_MARIADB, LANGUAGE as LANGUAGE_MARIADB,
+    NODE_TYPES as NODE_TYPES_MARIADB,
+};
 
 #[cfg(feature = "sqlite")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the sqlite_sql dialect.
-pub const LANGUAGE_SQLITE: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_sqlite_sql) };
-
-#[cfg(feature = "sqlite")]
-/// The content of the `node-types.json` file for the sqlite_sql dialect.
-pub const NODE_TYPES_SQLITE: &str = include_str!(concat!(env!("OUT_DIR"), "/sqlite_node-types.json"));
-
-#[cfg(feature = "sqlite")]
-/// The syntax highlighting query for the sqlite_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_SQLITE: &str = include_str!("../../sqlite/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_sqlite::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_SQLITE, LANGUAGE as LANGUAGE_SQLITE,
+    NODE_TYPES as NODE_TYPES_SQLITE,
+};
 
 #[cfg(feature = "hive")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the hive_sql dialect.
-pub const LANGUAGE_HIVE: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_hive_sql) };
-
-#[cfg(feature = "hive")]
-/// The content of the `node-types.json` file for the hive_sql dialect.
-pub const NODE_TYPES_HIVE: &str = include_str!(concat!(env!("OUT_DIR"), "/hive_node-types.json"));
-
-#[cfg(feature = "hive")]
-/// The syntax highlighting query for the hive_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_HIVE: &str = include_str!("../../hive/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_hive::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_HIVE, LANGUAGE as LANGUAGE_HIVE,
+    NODE_TYPES as NODE_TYPES_HIVE,
+};
 
 #[cfg(feature = "oracle")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the oracle_sql dialect.
-pub const LANGUAGE_ORACLE: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_oracle_sql) };
-
-#[cfg(feature = "oracle")]
-/// The content of the `node-types.json` file for the oracle_sql dialect.
-pub const NODE_TYPES_ORACLE: &str = include_str!(concat!(env!("OUT_DIR"), "/oracle_node-types.json"));
-
-#[cfg(feature = "oracle")]
-/// The syntax highlighting query for the oracle_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_ORACLE: &str = include_str!("../../oracle/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_oracle::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_ORACLE, LANGUAGE as LANGUAGE_ORACLE,
+    NODE_TYPES as NODE_TYPES_ORACLE,
+};
 
 #[cfg(feature = "db2")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the db2_sql dialect.
-pub const LANGUAGE_DB2: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_db2_sql) };
-
-#[cfg(feature = "db2")]
-/// The content of the `node-types.json` file for the db2_sql dialect.
-pub const NODE_TYPES_DB2: &str = include_str!(concat!(env!("OUT_DIR"), "/db2_node-types.json"));
-
-#[cfg(feature = "db2")]
-/// The syntax highlighting query for the db2_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_DB2: &str = include_str!("../../db2/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_db2::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_DB2, LANGUAGE as LANGUAGE_DB2,
+    NODE_TYPES as NODE_TYPES_DB2,
+};
 
 #[cfg(feature = "tsql")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the tsql dialect.
-pub const LANGUAGE_TSQL: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_tsql) };
-
-#[cfg(feature = "tsql")]
-/// The content of the `node-types.json` file for the tsql dialect.
-pub const NODE_TYPES_TSQL: &str = include_str!(concat!(env!("OUT_DIR"), "/tsql_node-types.json"));
-
-#[cfg(feature = "tsql")]
-/// The syntax highlighting query for the tsql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_TSQL: &str = include_str!("../../tsql/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_tsql::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_TSQL, LANGUAGE as LANGUAGE_TSQL,
+    NODE_TYPES as NODE_TYPES_TSQL,
+};
 
 #[cfg(feature = "duckdb")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the duckdb_sql dialect.
-pub const LANGUAGE_DUCKDB: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_duckdb_sql) };
-
-#[cfg(feature = "duckdb")]
-/// The content of the `node-types.json` file for the duckdb_sql dialect.
-pub const NODE_TYPES_DUCKDB: &str = include_str!(concat!(env!("OUT_DIR"), "/duckdb_node-types.json"));
-
-#[cfg(feature = "duckdb")]
-/// The syntax highlighting query for the duckdb_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_DUCKDB: &str = include_str!("../../duckdb/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_duckdb::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_DUCKDB, LANGUAGE as LANGUAGE_DUCKDB,
+    NODE_TYPES as NODE_TYPES_DUCKDB,
+};
 
 #[cfg(feature = "trino")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the trino_sql dialect.
-pub const LANGUAGE_TRINO: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_trino_sql) };
-
-#[cfg(feature = "trino")]
-/// The content of the `node-types.json` file for the trino_sql dialect.
-pub const NODE_TYPES_TRINO: &str = include_str!(concat!(env!("OUT_DIR"), "/trino_node-types.json"));
-
-#[cfg(feature = "trino")]
-/// The syntax highlighting query for the trino_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_TRINO: &str = include_str!("../../trino/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_trino::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_TRINO, LANGUAGE as LANGUAGE_TRINO,
+    NODE_TYPES as NODE_TYPES_TRINO,
+};
 
 #[cfg(feature = "athena")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the athena_sql dialect.
-pub const LANGUAGE_ATHENA: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_athena_sql) };
-
-#[cfg(feature = "athena")]
-/// The content of the `node-types.json` file for the athena_sql dialect.
-pub const NODE_TYPES_ATHENA: &str = include_str!(concat!(env!("OUT_DIR"), "/athena_node-types.json"));
-
-#[cfg(feature = "athena")]
-/// The syntax highlighting query for the athena_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_ATHENA: &str = include_str!("../../athena/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_athena::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_ATHENA, LANGUAGE as LANGUAGE_ATHENA,
+    NODE_TYPES as NODE_TYPES_ATHENA,
+};
 
 #[cfg(feature = "redshift")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the redshift_sql dialect.
-pub const LANGUAGE_REDSHIFT: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_redshift_sql) };
-
-#[cfg(feature = "redshift")]
-/// The content of the `node-types.json` file for the redshift_sql dialect.
-pub const NODE_TYPES_REDSHIFT: &str = include_str!(concat!(env!("OUT_DIR"), "/redshift_node-types.json"));
-
-#[cfg(feature = "redshift")]
-/// The syntax highlighting query for the redshift_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_REDSHIFT: &str = include_str!("../../redshift/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_redshift::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_REDSHIFT, LANGUAGE as LANGUAGE_REDSHIFT,
+    NODE_TYPES as NODE_TYPES_REDSHIFT,
+};
 
 #[cfg(feature = "clickhouse")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the clickhouse_sql dialect.
-pub const LANGUAGE_CLICKHOUSE: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_clickhouse_sql) };
-
-#[cfg(feature = "clickhouse")]
-/// The content of the `node-types.json` file for the clickhouse_sql dialect.
-pub const NODE_TYPES_CLICKHOUSE: &str = include_str!(concat!(env!("OUT_DIR"), "/clickhouse_node-types.json"));
-
-#[cfg(feature = "clickhouse")]
-/// The syntax highlighting query for the clickhouse_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_CLICKHOUSE: &str = include_str!("../../clickhouse/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_clickhouse::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_CLICKHOUSE, LANGUAGE as LANGUAGE_CLICKHOUSE,
+    NODE_TYPES as NODE_TYPES_CLICKHOUSE,
+};
 
 #[cfg(feature = "flink")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the flink_sql dialect.
-pub const LANGUAGE_FLINK: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_flink_sql) };
-
-#[cfg(feature = "flink")]
-/// The content of the `node-types.json` file for the flink_sql dialect.
-pub const NODE_TYPES_FLINK: &str = include_str!(concat!(env!("OUT_DIR"), "/flink_node-types.json"));
-
-#[cfg(feature = "flink")]
-/// The syntax highlighting query for the flink_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_FLINK: &str = include_str!("../../flink/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_flink::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_FLINK, LANGUAGE as LANGUAGE_FLINK,
+    NODE_TYPES as NODE_TYPES_FLINK,
+};
 
 #[cfg(feature = "cockroachdb")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the cockroachdb_sql dialect.
-pub const LANGUAGE_COCKROACHDB: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_cockroachdb_sql) };
-
-#[cfg(feature = "cockroachdb")]
-/// The content of the `node-types.json` file for the cockroachdb_sql dialect.
-pub const NODE_TYPES_COCKROACHDB: &str = include_str!(concat!(env!("OUT_DIR"), "/cockroachdb_node-types.json"));
-
-#[cfg(feature = "cockroachdb")]
-/// The syntax highlighting query for the cockroachdb_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_COCKROACHDB: &str = include_str!("../../cockroachdb/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_cockroachdb::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_COCKROACHDB, LANGUAGE as LANGUAGE_COCKROACHDB,
+    NODE_TYPES as NODE_TYPES_COCKROACHDB,
+};
 
 #[cfg(feature = "spanner")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the spanner_sql dialect.
-pub const LANGUAGE_SPANNER: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_spanner_sql) };
-
-#[cfg(feature = "spanner")]
-/// The content of the `node-types.json` file for the spanner_sql dialect.
-pub const NODE_TYPES_SPANNER: &str = include_str!(concat!(env!("OUT_DIR"), "/spanner_node-types.json"));
-
-#[cfg(feature = "spanner")]
-/// The syntax highlighting query for the spanner_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_SPANNER: &str = include_str!("../../spanner/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_spanner::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_SPANNER, LANGUAGE as LANGUAGE_SPANNER,
+    NODE_TYPES as NODE_TYPES_SPANNER,
+};
 
 #[cfg(feature = "teradata")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the teradata_sql dialect.
-pub const LANGUAGE_TERADATA: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_teradata_sql) };
-
-#[cfg(feature = "teradata")]
-/// The content of the `node-types.json` file for the teradata_sql dialect.
-pub const NODE_TYPES_TERADATA: &str = include_str!(concat!(env!("OUT_DIR"), "/teradata_node-types.json"));
-
-#[cfg(feature = "teradata")]
-/// The syntax highlighting query for the teradata_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_TERADATA: &str = include_str!("../../teradata/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_teradata::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_TERADATA, LANGUAGE as LANGUAGE_TERADATA,
+    NODE_TYPES as NODE_TYPES_TERADATA,
+};
 
 #[cfg(feature = "hana")]
-/// The tree-sitter [`LanguageFn`][LanguageFn] for the hana_sql dialect.
-pub const LANGUAGE_HANA: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_hana_sql) };
-
-#[cfg(feature = "hana")]
-/// The content of the `node-types.json` file for the hana_sql dialect.
-pub const NODE_TYPES_HANA: &str = include_str!(concat!(env!("OUT_DIR"), "/hana_node-types.json"));
-
-#[cfg(feature = "hana")]
-/// The syntax highlighting query for the hana_sql dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [`HIGHLIGHTS_QUERY`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_HANA: &str = include_str!("../../hana/queries/highlights.bundled.scm");
+pub use tree_sitter_sql_polyglot_hana::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_HANA, LANGUAGE as LANGUAGE_HANA,
+    NODE_TYPES as NODE_TYPES_HANA,
+};
 
 #[cfg(test)]
 mod tests {

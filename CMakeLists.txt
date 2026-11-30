@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.13)
 
 project(tree-sitter-sql
-        VERSION "0.1.2"
+        VERSION "0.2.0"
         DESCRIPTION "Tree-sitter Grammar for SQL"
         HOMEPAGE_URL "git+https://github.com/RelativelyUnknown/Tree-sitter-sql-polyglot.git"
         LANGUAGES C)

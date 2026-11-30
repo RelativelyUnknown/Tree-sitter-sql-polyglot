@@ -3,7 +3,7 @@
  * Builds one self-contained package directory per dialect under packages/<ecosystem>/<dialect>/.
  * The root package is ANSI only; each dialect is its own registry package (see docs/packaging.md).
  *
- *   node scripts/stage-packages.js [python|npm] [dialect...]
+ *   node scripts/stage-packages.js [python|npm|cargo] [dialect...]
  *
  * The dialect list comes from the root tree-sitter.json (every grammar whose path is not "."), so
  * there is no extra list to keep in sync. Staged files are build outputs and gitignored. A staged
@@ -537,9 +537,24 @@ function stageNpm(d) {
   copy(join(ROOT, d.dir, 'queries', 'highlights.bundled.scm'), join(out, 'queries', 'highlights.bundled.scm'));
 }
 
+// ── Cargo ───────────────────────────────────────────────────────────────────
+// packages/cargo/<dialect>/{Cargo.toml,build.rs,README.md,src/lib.rs} are committed (written by
+// scripts/generate-bindings.js, because Cargo needs every optional path dependency to exist when it
+// resolves the lockfile). Staging only adds the copied, gitignored build inputs.
+
+function stageCargo(d) {
+  const out = join(ROOT, 'packages', 'cargo', d.ident);
+  if (!existsSync(join(out, 'Cargo.toml'))) {
+    throw new Error(`${out}/Cargo.toml is missing (run \`node scripts/generate-bindings.js\`)`);
+  }
+  copySources(d, out);
+  copy(join(ROOT, 'LICENSE'), join(out, 'LICENSE'));
+  copy(join(ROOT, d.dir, 'queries', 'highlights.bundled.scm'), join(out, 'queries', 'highlights.bundled.scm'));
+}
+
 // ── CLI ─────────────────────────────────────────────────────────────────────
 
-const STAGERS = { python: stagePython, npm: stageNpm };
+const STAGERS = { python: stagePython, npm: stageNpm, cargo: stageCargo };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);

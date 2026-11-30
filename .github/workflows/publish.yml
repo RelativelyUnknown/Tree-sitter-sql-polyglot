@@ -65,12 +65,24 @@ jobs:
       # 2020) and a supply-chain liability; dtolnay/rust-toolchain is the
       # actively maintained replacement.
       - uses: dtolnay/rust-toolchain@stable
-      - name: Crate size is within budget
+      # The base crate depends on every dialect crate (optionally), so the dialects go first and the
+      # base is packaged only once they are in the index. Each dialect crate needs its own Trusted
+      # Publisher on crates.io (repo/workflow as for the base crate).
+      - run: node scripts/inflate-parsers.js
+      - run: node scripts/stage-packages.js cargo
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - name: Publish the dialect crates
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          for dir in packages/cargo/*/; do
+            (cd "$dir" && cargo package --allow-dirty && node "$GITHUB_WORKSPACE/scripts/check-sizes.js" crate target/package/*.crate && cargo publish --allow-dirty)
+          done
+      - name: Base crate size is within budget
         run: |
           cargo package --allow-dirty
           node scripts/check-sizes.js crate target/package/*.crate
-      - uses: rust-lang/crates-io-auth-action@v1
-        id: auth
       - run: cargo publish --allow-dirty
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

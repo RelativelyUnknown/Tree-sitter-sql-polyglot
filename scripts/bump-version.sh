@@ -27,6 +27,9 @@ done
 # Cargo.toml (first occurrence; the [package] version)
 sed -i "0,/^version = .*/s/^version = .*/version = \"$VERSION\"/" Cargo.toml
 
+# Makefile (used by the C library install)
+sed -i "s/^VERSION := .*/VERSION := $VERSION/" Makefile
+
 # pyproject.toml has no version: setup.py reads it (and the dialect list) from tree-sitter.json,
 # and scripts/stage-packages.js stamps the same version on every dialect package.
 

@@ -1,6 +1,6 @@
 LANGUAGE_NAME := tree-sitter-sql
 HOMEPAGE_URL := git+https://github.com/relativelyunknown/tree-sitter-sql-polyglot.git
-VERSION := 0.3.11
+VERSION := 0.2.0
 
 # repository
 SRC_DIR := src

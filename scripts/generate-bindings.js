@@ -49,119 +49,15 @@ const DIALECTS = DIALECT_DIRS.map((dir) => {
   };
 });
 
-// ── Rust: bindings/rust/lib.rs ──────────────────────────────────────────────
-// One Cargo feature per dialect (see Cargo.toml [features]); "full" enables all.
-{
-  const externs = DIALECTS.map((d) => `    #[cfg(feature = "${d.dir}")]\n    fn ${d.cSymbol}() -> *const ();`).join('\n');
-  const consts = DIALECTS.map((d) => `
-#[cfg(feature = "${d.dir}")]
-/// The tree-sitter [\`LanguageFn\`][LanguageFn] for the ${d.grammarName} dialect.
-pub const LANGUAGE_${d.upper}: LanguageFn = unsafe { LanguageFn::from_raw(${d.cSymbol}) };
+// ── Rust ────────────────────────────────────────────────────────────────────
+// The root crate compiles the ANSI base. Each dialect is its own crate under packages/cargo/<dialect>
+// (generated here, committed: Cargo needs every optional path dependency to exist when it resolves
+// the lockfile), and a Cargo feature of the same name turns on that optional dependency and
+// re-exports its LANGUAGE_*/NODE_TYPES_*/HIGHLIGHTS_QUERY_* constants. The dialect crates carry only
+// manifests and glue; scripts/stage-packages.js copies in the blobs and scanner at package time.
 
-#[cfg(feature = "${d.dir}")]
-/// The content of the \`node-types.json\` file for the ${d.grammarName} dialect.
-pub const NODE_TYPES_${d.upper}: &str = include_str!(concat!(env!("OUT_DIR"), "/${d.dir}_node-types.json"));
-
-#[cfg(feature = "${d.dir}")]
-/// The syntax highlighting query for the ${d.grammarName} dialect: the base
-/// highlights plus the dialect's own, minus any pattern this dialect's grammar
-/// can't compile. [\`HIGHLIGHTS_QUERY\`] does not compile against a dialect.
-pub const HIGHLIGHTS_QUERY_${d.upper}: &str = include_str!("../../${d.dir}/queries/highlights.bundled.scm");`).join('\n');
-
-  const tests = DIALECTS.map((d) => `
-    #[cfg(feature = "${d.dir}")]
-    #[test]
-    fn test_can_load_${d.ident}_grammar() {
-        let mut parser = tree_sitter::Parser::new();
-        parser
-            .set_language(&super::LANGUAGE_${d.upper}.into())
-            .expect("Error loading ${d.grammarName} parser");
-    }
-
-    #[cfg(feature = "${d.dir}")]
-    #[test]
-    fn test_${d.ident}_highlights_query_compiles() {
-        tree_sitter::Query::new(&super::LANGUAGE_${d.upper}.into(), super::HIGHLIGHTS_QUERY_${d.upper})
-            .expect("${d.grammarName} highlights query does not compile");
-    }`).join('\n');
-
-  const content = `//! This crate provides Sql language support for the [tree-sitter][] parsing library,
-//! plus every independently compiled dialect extension (see the \`LANGUAGE_*\` constants).
-//!
-//! Typically, you will use the [LANGUAGE][] constant to add this language to a
-//! tree-sitter [Parser][], and then use the parser to parse some code:
-//!
-//! \`\`\`
-//! let code = r#"
-//! "#;
-//! let mut parser = tree_sitter::Parser::new();
-//! let language = tree_sitter_sql_polyglot::LANGUAGE;
-//! parser
-//!     .set_language(&language.into())
-//!     .expect("Error loading Sql parser");
-//! let tree = parser.parse(code, None).unwrap();
-//! assert!(!tree.root_node().has_error());
-//! \`\`\`
-//!
-//! [Parser]: https://docs.rs/tree-sitter/*/tree_sitter/struct.Parser.html
-//! [tree-sitter]: https://tree-sitter.github.io/
-
-use tree_sitter_language::LanguageFn;
-
-extern "C" {
-    fn tree_sitter_sql() -> *const ();
-${externs}
-}
-
-/// The tree-sitter [\`LanguageFn\`][LanguageFn] for this grammar.
-///
-/// [LanguageFn]: https://docs.rs/tree-sitter-language/*/tree_sitter_language/struct.LanguageFn.html
-pub const LANGUAGE: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_sql) };
-
-/// The content of the [\`node-types.json\`][] file for this grammar.
-///
-/// [\`node-types.json\`]: https://tree-sitter.github.io/tree-sitter/using-parsers#static-node-types
-pub const NODE_TYPES: &str = include_str!(concat!(env!("OUT_DIR"), "/base_node-types.json"));
-
-pub const HIGHLIGHTS_QUERY: &str = include_str!("../../queries/highlights.scm");
-${consts}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn test_can_load_grammar() {
-        let mut parser = tree_sitter::Parser::new();
-        parser
-            .set_language(&super::LANGUAGE.into())
-            .expect("Error loading Sql parser");
-    }
-
-    #[test]
-    fn test_highlights_query_compiles() {
-        tree_sitter::Query::new(&super::LANGUAGE.into(), super::HIGHLIGHTS_QUERY)
-            .expect("Sql highlights query does not compile");
-    }
-${tests}
-}
-`;
-  writeFileSync(`${ROOT}/bindings/rust/lib.rs`, content);
-}
-
-// ── Rust: bindings/rust/build.rs ────────────────────────────────────────────
-// compile() only runs per-dialect when Cargo's CARGO_FEATURE_<NAME> is set.
-{
-  const compileCalls = [`    compile("tree-sitter-sql", "base", "src".as_ref());`]
-    .concat(DIALECTS.map((d) => `    if env::var("CARGO_FEATURE_${d.upper}").is_ok() {
-        compile("tree-sitter-sql-${d.ident}", "${d.dir}", "${d.dir}/src".as_ref());
-        bundle_highlights("${d.dir}");
-    }`))
-    .join('\n');
-
-  const content = `use std::env;
-use std::fs;
-use std::path::{Path, PathBuf};
-
-fn out_dir() -> PathBuf {
+// The build script's inflate() and compile() are identical in the root crate and in every dialect crate.
+const RUST_BUILD_FNS = `fn out_dir() -> PathBuf {
     PathBuf::from(env::var("OUT_DIR").unwrap())
 }
 
@@ -172,7 +68,7 @@ fn inflate(src_dir: &Path, ident: &str, file: &str) -> PathBuf {
     println!("cargo:rerun-if-changed={}", blob_path.display());
 
     let compressed = fs::read(&blob_path).unwrap_or_else(|e| {
-        panic!("missing {}: {e} (run \`node scripts/compress-parsers.js\`)", blob_path.display())
+        panic!("missing {}: {e} (run \`node scripts/stage-packages.js cargo\`)", blob_path.display())
     });
 
     let mut out = Vec::new();
@@ -182,26 +78,6 @@ fn inflate(src_dir: &Path, ident: &str, file: &str) -> PathBuf {
     let out_path = out_dir().join(format!("{ident}_{file}"));
     fs::write(&out_path, out).unwrap_or_else(|e| panic!("failed to write {}: {e}", out_path.display()));
     out_path
-}
-
-/// lib.rs \`include_str!\`s each enabled dialect's highlights.bundled.scm. A
-/// published crate ships them; a git checkout has to build them, which takes
-/// Node (scripts/bundle-highlights.js, the same step inflate-parsers.js runs).
-fn bundle_highlights(dir: &str) {
-    let bundle = Path::new(dir).join("queries").join("highlights.bundled.scm");
-    println!("cargo:rerun-if-changed={}", bundle.display());
-    if bundle.exists() {
-        return;
-    }
-    let status = std::process::Command::new("node")
-        .args(["scripts/bundle-highlights.js", dir])
-        .status();
-    if !matches!(status, Ok(s) if s.success()) || !bundle.exists() {
-        panic!(
-            "missing {} and could not build it: run \`node scripts/inflate-parsers.js\` (needs Node)",
-            bundle.display()
-        );
-    }
 }
 
 fn compile(name: &str, ident: &str, src_dir: &Path) {
@@ -241,10 +117,108 @@ fn compile(name: &str, ident: &str, src_dir: &Path) {
     }
 
     c_config.compile(name);
+}`;
+
+// ── Rust: root crate, bindings/rust/lib.rs ──
+{
+  const reexports = DIALECTS.map((d) => `
+#[cfg(feature = "${d.dir}")]
+pub use tree_sitter_sql_polyglot_${d.ident}::{
+    HIGHLIGHTS_QUERY as HIGHLIGHTS_QUERY_${d.upper}, LANGUAGE as LANGUAGE_${d.upper},
+    NODE_TYPES as NODE_TYPES_${d.upper},
+};`).join('\n');
+
+  const tests = DIALECTS.map((d) => `
+    #[cfg(feature = "${d.dir}")]
+    #[test]
+    fn test_can_load_${d.ident}_grammar() {
+        let mut parser = tree_sitter::Parser::new();
+        parser
+            .set_language(&super::LANGUAGE_${d.upper}.into())
+            .expect("Error loading ${d.grammarName} parser");
+    }
+
+    #[cfg(feature = "${d.dir}")]
+    #[test]
+    fn test_${d.ident}_highlights_query_compiles() {
+        tree_sitter::Query::new(&super::LANGUAGE_${d.upper}.into(), super::HIGHLIGHTS_QUERY_${d.upper})
+            .expect("${d.grammarName} highlights query does not compile");
+    }`).join('\n');
+
+  const content = `//! This crate provides the ANSI SQL language support for the [tree-sitter][] parsing library.
+//!
+//! Each dialect is its own crate, \`tree-sitter-sql-polyglot-<dialect>\`, and a Cargo feature of the
+//! same name turns it on and re-exports its \`LANGUAGE_*\`, \`NODE_TYPES_*\` and \`HIGHLIGHTS_QUERY_*\`
+//! constants from here (\`features = ["postgres"]\`, or \`full\` for every dialect).
+//!
+//! Typically, you will use the [LANGUAGE][] constant to add this language to a
+//! tree-sitter [Parser][], and then use the parser to parse some code:
+//!
+//! \`\`\`
+//! let code = r#"
+//! "#;
+//! let mut parser = tree_sitter::Parser::new();
+//! let language = tree_sitter_sql_polyglot::LANGUAGE;
+//! parser
+//!     .set_language(&language.into())
+//!     .expect("Error loading Sql parser");
+//! let tree = parser.parse(code, None).unwrap();
+//! assert!(!tree.root_node().has_error());
+//! \`\`\`
+//!
+//! [Parser]: https://docs.rs/tree-sitter/*/tree_sitter/struct.Parser.html
+//! [tree-sitter]: https://tree-sitter.github.io/
+
+use tree_sitter_language::LanguageFn;
+
+extern "C" {
+    fn tree_sitter_sql() -> *const ();
 }
 
+/// The tree-sitter [\`LanguageFn\`][LanguageFn] for this grammar.
+///
+/// [LanguageFn]: https://docs.rs/tree-sitter-language/*/tree_sitter_language/struct.LanguageFn.html
+pub const LANGUAGE: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_sql) };
+
+/// The content of the [\`node-types.json\`][] file for this grammar.
+///
+/// [\`node-types.json\`]: https://tree-sitter.github.io/tree-sitter/using-parsers#static-node-types
+pub const NODE_TYPES: &str = include_str!(concat!(env!("OUT_DIR"), "/base_node-types.json"));
+
+pub const HIGHLIGHTS_QUERY: &str = include_str!("../../queries/highlights.scm");
+${reexports}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn test_can_load_grammar() {
+        let mut parser = tree_sitter::Parser::new();
+        parser
+            .set_language(&super::LANGUAGE.into())
+            .expect("Error loading Sql parser");
+    }
+
+    #[test]
+    fn test_highlights_query_compiles() {
+        tree_sitter::Query::new(&super::LANGUAGE.into(), super::HIGHLIGHTS_QUERY)
+            .expect("Sql highlights query does not compile");
+    }
+${tests}
+}
+`;
+  writeFileSync(`${ROOT}/bindings/rust/lib.rs`, content);
+}
+
+// ── Rust: root crate, bindings/rust/build.rs ──
+{
+  const content = `use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+${RUST_BUILD_FNS}
+
 fn main() {
-${compileCalls}
+    compile("tree-sitter-sql", "base", "src".as_ref());
 
     println!("cargo:rustc-check-cfg=cfg(with_highlights_query)");
     if !"queries/highlights.scm".is_empty() && std::path::Path::new("queries/highlights.scm").exists() {
@@ -265,6 +239,148 @@ ${compileCalls}
 }
 `;
   writeFileSync(`${ROOT}/bindings/rust/build.rs`, content);
+}
+
+// ── Rust: root Cargo.toml dialect features and optional dependencies ──
+// Only the regions between the markers are generated; the rest of the manifest is hand-written.
+{
+  const replaceRegion = (text, name, body) => {
+    const begin = `# BEGIN generated: ${name} (scripts/generate-bindings.js)`;
+    const end = `# END generated: ${name}`;
+    const from = text.indexOf(begin);
+    const to = text.indexOf(end);
+    if (from < 0 || to < 0) throw new Error(`Cargo.toml: missing markers for ${name}`);
+    return `${text.slice(0, from)}${begin}\n${body}\n${text.slice(to)}`;
+  };
+
+  const features = [
+    `full = [\n${DIALECTS.map((d) => `    "${d.dir}",`).join('\n')}\n]`,
+    ...DIALECTS.map((d) => `${d.dir} = ["dep:tree-sitter-sql-polyglot-${d.ident}"]`),
+  ].join('\n');
+  const deps = DIALECTS.map((d) =>
+    `tree-sitter-sql-polyglot-${d.ident} = { version = "=${CMAKE_VERSION}", path = "packages/cargo/${d.ident}", optional = true }`).join('\n');
+
+  let cargo = readFileSync(`${ROOT}/Cargo.toml`, 'utf8');
+  cargo = replaceRegion(cargo, 'dialect features', features);
+  cargo = replaceRegion(cargo, 'dialect dependencies', deps);
+  writeFileSync(`${ROOT}/Cargo.toml`, cargo);
+}
+
+// ── Rust: one crate per dialect, packages/cargo/<dialect>/{Cargo.toml,build.rs,README.md,src/lib.rs} ──
+for (const d of DIALECTS) {
+  const dir = `${ROOT}/packages/cargo/${d.ident}`;
+  mkdirSync(`${dir}/src`, { recursive: true });
+
+  writeFileSync(`${dir}/Cargo.toml`, `[package]
+name = "tree-sitter-sql-polyglot-${d.ident}"
+description = "The ${d.grammarName} dialect of tree-sitter-sql-polyglot"
+version = "${CMAKE_VERSION}"
+authors = ["relativelyunknown"]
+license = "MIT"
+readme = "README.md"
+keywords = ["incremental", "parsing", "tree-sitter", "sql", "${d.ident}"]
+categories = ["parsing", "text-editors"]
+repository = "https://github.com/relativelyunknown/tree-sitter-sql-polyglot.git"
+edition = "2021"
+autoexamples = false
+
+build = "build.rs"
+# Only the Brotli-compressed blobs ship: build.rs inflates them into OUT_DIR before compiling.
+# scripts/stage-packages.js copies them, the scanner and the headers in; they are gitignored.
+include = [
+    "/LICENSE", "/README.md", "build.rs", "src/lib.rs",
+    "src/*.br", "src/scanner.c", "src/base_scanner.c", "src/tree_sitter/*",
+    "queries/highlights.bundled.scm",
+]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tree-sitter-language = "0.1"
+
+[build-dependencies]
+cc = "~1.2.1"
+brotli = "7"
+
+[dev-dependencies]
+tree-sitter = "~0.25.0"
+`);
+
+  writeFileSync(`${dir}/build.rs`, `use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+${RUST_BUILD_FNS}
+
+fn main() {
+    compile("tree-sitter-sql-${d.ident}", "${d.ident}", "src".as_ref());
+}
+`);
+
+  writeFileSync(`${dir}/src/lib.rs`, `//! The ${d.grammarName} dialect of [tree-sitter-sql-polyglot][], as its own crate.
+//!
+//! Most people enable it through the \`${d.dir}\` feature of the \`tree-sitter-sql-polyglot\` crate,
+//! which re-exports these constants as \`LANGUAGE_${d.upper}\` and so on. This crate is
+//! self-contained and does not need the base crate.
+//!
+//! [tree-sitter-sql-polyglot]: https://crates.io/crates/tree-sitter-sql-polyglot
+
+use tree_sitter_language::LanguageFn;
+
+extern "C" {
+    fn ${d.cSymbol}() -> *const ();
+}
+
+/// The tree-sitter [\`LanguageFn\`][LanguageFn] for the ${d.grammarName} dialect.
+///
+/// [LanguageFn]: https://docs.rs/tree-sitter-language/*/tree_sitter_language/struct.LanguageFn.html
+pub const LANGUAGE: LanguageFn = unsafe { LanguageFn::from_raw(${d.cSymbol}) };
+
+/// The content of the [\`node-types.json\`][] file for the ${d.grammarName} dialect.
+///
+/// [\`node-types.json\`]: https://tree-sitter.github.io/tree-sitter/using-parsers#static-node-types
+pub const NODE_TYPES: &str = include_str!(concat!(env!("OUT_DIR"), "/${d.ident}_node-types.json"));
+
+/// The syntax highlighting query for the ${d.grammarName} dialect: the base
+/// highlights plus the dialect's own, minus any pattern this dialect's grammar
+/// can't compile. The base crate's \`HIGHLIGHTS_QUERY\` does not compile against a dialect.
+pub const HIGHLIGHTS_QUERY: &str = include_str!("../queries/highlights.bundled.scm");
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn test_can_load_grammar() {
+        let mut parser = tree_sitter::Parser::new();
+        parser
+            .set_language(&super::LANGUAGE.into())
+            .expect("Error loading ${d.grammarName} parser");
+    }
+
+    #[test]
+    fn test_highlights_query_compiles() {
+        tree_sitter::Query::new(&super::LANGUAGE.into(), super::HIGHLIGHTS_QUERY)
+            .expect("${d.grammarName} highlights query does not compile");
+    }
+}
+`);
+
+  writeFileSync(`${dir}/README.md`, `# tree-sitter-sql-polyglot-${d.ident}
+
+The ${d.grammarName} dialect of [tree-sitter-sql-polyglot](https://github.com/relativelyunknown/tree-sitter-sql-polyglot),
+as its own crate. Most people enable it through the base crate:
+
+\`\`\`toml
+tree-sitter-sql-polyglot = { version = "${CMAKE_VERSION}", features = ["${d.dir}"] }
+\`\`\`
+
+\`\`\`rust
+use tree_sitter_sql_polyglot::LANGUAGE_${d.upper};
+\`\`\`
+
+Or depend on this crate directly and use \`tree_sitter_sql_polyglot_${d.ident}::LANGUAGE\`. It is
+self-contained and does not need the base crate.
+`);
 }
 
 // ── Node: bindings/node/binding.cc ──────────────────────────────────────────
