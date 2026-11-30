@@ -30,6 +30,10 @@ jobs:
       # ships with the setup-node version pin.
       - run: npm install -g npm@latest
       - run: npm ci
+      - name: Package size is within budget
+        run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          node scripts/check-sizes.js npm "$RUNNER_TEMP"/*.tgz
       - run: npm publish --access public --provenance
 
   # Same OIDC pattern via crates-io-auth-action: no CARGO_REGISTRY_TOKEN
@@ -52,6 +56,10 @@ jobs:
       # 2020) and a supply-chain liability; dtolnay/rust-toolchain is the
       # actively maintained replacement.
       - uses: dtolnay/rust-toolchain@stable
+      - name: Crate size is within budget
+        run: |
+          cargo package --allow-dirty
+          node scripts/check-sizes.js crate target/package/*.crate
       - uses: rust-lang/crates-io-auth-action@v1
         id: auth
       - run: cargo publish --allow-dirty
@@ -221,4 +229,8 @@ jobs:
           pattern: dist-*
           merge-multiple: true
       - run: ls -l dist
+      - name: Package sizes are within budget
+        run: |
+          node scripts/check-sizes.js sdist dist/*.tar.gz
+          node scripts/check-sizes.js wheel dist/*.whl
       - uses: pypa/gh-action-pypi-publish@release/v1

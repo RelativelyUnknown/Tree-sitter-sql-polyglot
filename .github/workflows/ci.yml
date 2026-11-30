@@ -123,6 +123,12 @@ jobs:
         if: ${{ !cancelled() && steps.gen.outcome == 'success' }}
         run: node scripts/check-blobs.js "${{ matrix.lang }}"
 
+      # The blobs are what every registry package ships, so a grammar that outgrows its budget fails
+      # here instead of at publish time (budgets: tools/size-budget.json).
+      - name: Blob size is within budget
+        if: ${{ !cancelled() && steps.gen.outcome == 'success' }}
+        run: node scripts/check-sizes.js blobs "${{ matrix.lang }}"
+
       - name: Upload fresh blobs when stale
         if: ${{ !cancelled() && steps.blobs.outcome == 'failure' }}
         run: |

@@ -25,6 +25,7 @@ export default defineConfig({
   themeConfig: {
     nav: [
       { text: 'Usage', link: '/usage' },
+      { text: 'Packaging', link: '/packaging' },
       { text: 'Coverage', link: '/coverage' },
       { text: 'Inventory', link: '/inventory' },
       { text: 'Changelog', link: '/changelog' },
@@ -38,6 +39,7 @@ export default defineConfig({
         items: [
           { text: 'Overview', link: '/' },
           { text: 'Usage', link: '/usage' },
+          { text: 'Packaging', link: '/packaging' },
           { text: 'Dialect coverage', link: '/coverage' },
           { text: 'Statement inventory', link: '/inventory' },
           { text: 'Changelog', link: '/changelog' },
