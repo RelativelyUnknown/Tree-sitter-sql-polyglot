@@ -27,8 +27,8 @@ done
 # Cargo.toml (first occurrence; the [package] version)
 sed -i "0,/^version = .*/s/^version = .*/version = \"$VERSION\"/" Cargo.toml
 
-# pyproject.toml
-sed -i "s/^version = .*/version = \"$VERSION\"/" pyproject.toml
+# pyproject.toml has no version: setup.py reads it (and the dialect list) from tree-sitter.json,
+# and scripts/stage-packages.js stamps the same version on every dialect package.
 
 # CMakeLists.txt is fully regenerated below, not hand-patched: it reads its
 # VERSION/HOMEPAGE_URL from package.json (already updated above) each time

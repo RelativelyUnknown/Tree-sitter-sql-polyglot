@@ -1,66 +1,67 @@
-"""Tree-sitter Grammar for SQL"""
+"""Tree-sitter Grammar for SQL (ANSI base; dialects are optional extras)"""
 
 import importlib
 from importlib.resources import files as _files
 
 from ._binding import language
 
-# name -> extension module holding it, for the lazy __getattr__ below.
-_DIALECT_MODULES = {
-    "language_spark": "_binding_spark",
-    "language_postgres": "_binding_postgres",
-    "language_mysql": "_binding_mysql",
-    "language_databricks": "_binding_databricks",
-    "language_snowflake": "_binding_snowflake",
-    "language_bigquery": "_binding_bigquery",
-    "language_mariadb": "_binding_mariadb",
-    "language_sqlite": "_binding_sqlite",
-    "language_hive": "_binding_hive",
-    "language_oracle": "_binding_oracle",
-    "language_db2": "_binding_db2",
-    "language_tsql": "_binding_tsql",
-    "language_duckdb": "_binding_duckdb",
-    "language_trino": "_binding_trino",
-    "language_athena": "_binding_athena",
-    "language_redshift": "_binding_redshift",
-    "language_clickhouse": "_binding_clickhouse",
-    "language_flink": "_binding_flink",
-    "language_cockroachdb": "_binding_cockroachdb",
-    "language_spanner": "_binding_spanner",
-    "language_teradata": "_binding_teradata",
-    "language_hana": "_binding_hana",
+# name -> dialect, for the lazy __getattr__ below. Each dialect lives in its own distribution,
+# tree-sitter-sql-polyglot-<dialect>, importable as tree_sitter_sql_<dialect>.
+_DIALECTS = {
+    "language_spark": "spark",
+    "language_postgres": "postgres",
+    "language_mysql": "mysql",
+    "language_databricks": "databricks",
+    "language_snowflake": "snowflake",
+    "language_bigquery": "bigquery",
+    "language_mariadb": "mariadb",
+    "language_sqlite": "sqlite",
+    "language_hive": "hive",
+    "language_oracle": "oracle",
+    "language_db2": "db2",
+    "language_tsql": "tsql",
+    "language_duckdb": "duckdb",
+    "language_trino": "trino",
+    "language_athena": "athena",
+    "language_redshift": "redshift",
+    "language_clickhouse": "clickhouse",
+    "language_flink": "flink",
+    "language_cockroachdb": "cockroachdb",
+    "language_spanner": "spanner",
+    "language_teradata": "teradata",
+    "language_hana": "hana",
 }
 
 
-def _get_query(name, file):
-    query = _files(f"{__package__}.queries") / file
-    globals()[name] = query.read_text()
-    return globals()[name]
+def _dialect_module(dialect):
+    module = f"tree_sitter_sql_{dialect}"
+    try:
+        return importlib.import_module(module)
+    except ModuleNotFoundError as e:
+        if e.name != module:
+            raise
+        raise ImportError(
+            f"the {dialect} dialect is not installed; "
+            f'install it with: pip install "tree-sitter-sql-polyglot[{dialect}]"'
+        ) from e
 
 
 def __getattr__(name):
-    if name in _DIALECT_MODULES:
-        module = importlib.import_module(f".{_DIALECT_MODULES[name]}", __package__)
-        fn = getattr(module, name)
+    if name in _DIALECTS:
+        fn = _dialect_module(_DIALECTS[name]).language
         globals()[name] = fn
         return fn
 
-    # NOTE: uncomment these to include any queries that this grammar contains:
-
     if name == "HIGHLIGHTS_QUERY":
-        return _get_query("HIGHLIGHTS_QUERY", "highlights.scm")
+        globals()[name] = (_files(f"{__package__}.queries") / "highlights.scm").read_text()
+        return globals()[name]
     # A dialect's standalone highlights (see scripts/bundle-highlights.js);
     # the base HIGHLIGHTS_QUERY does not compile against a dialect.
     if name.startswith("HIGHLIGHTS_QUERY_"):
         dialect = name[len("HIGHLIGHTS_QUERY_"):].lower()
-        if f"language_{dialect}" in _DIALECT_MODULES:
-            return _get_query(name, f"highlights_{dialect}.scm")
-    # if name == "INJECTIONS_QUERY":
-    #     return _get_query("INJECTIONS_QUERY", "injections.scm")
-    # if name == "LOCALS_QUERY":
-    #     return _get_query("LOCALS_QUERY", "locals.scm")
-    # if name == "TAGS_QUERY":
-    #     return _get_query("TAGS_QUERY", "tags.scm")
+        if f"language_{dialect}" in _DIALECTS:
+            globals()[name] = _dialect_module(dialect).HIGHLIGHTS_QUERY
+            return globals()[name]
 
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -112,9 +113,6 @@ __all__ = [
     "HIGHLIGHTS_QUERY_SPANNER",
     "HIGHLIGHTS_QUERY_TERADATA",
     "HIGHLIGHTS_QUERY_HANA",
-    # "INJECTIONS_QUERY",
-    # "LOCALS_QUERY",
-    # "TAGS_QUERY",
 ]
 
 

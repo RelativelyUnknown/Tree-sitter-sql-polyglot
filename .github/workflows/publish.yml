@@ -70,87 +70,80 @@ jobs:
   # package-pypi.yml (as we do for npm/cargo) because PyPI validates the
   # OIDC token's job_workflow_ref against the *actual* workflow file that
   # runs the publish step. Inside a called reusable workflow that's
-  # tree-sitter/workflows' own file, not this repo's — it can never match a
+  # tree-sitter/workflows' own file, not this repo's - it can never match a
   # trusted publisher configured for this project, so PyPI rejects it. The
-  # build_sdist/build_wheels/pypi-publish jobs below are vendored from
+  # build_sdist/build_wheels/pypi-publish jobs below are adapted from
   # https://github.com/tree-sitter/workflows/blob/main/.github/workflows/package-pypi.yml
   # (as of 2026-08) so the publish step runs directly in *this* workflow
   # file and can use OIDC. Re-diff against that source occasionally in case
   # upstream changes the build matrix, cibuildwheel version, or ABI default.
-  build_sdist:
-    name: Build source dist
+  #
+  # One distribution per grammar: tree-sitter-sql-polyglot (the ANSI base) and
+  # tree-sitter-sql-polyglot-<dialect> for each dialect (scripts/stage-packages.js).
+  # Every distribution needs its own trusted publisher on PyPI (workflow=publish.yml,
+  # environment=pypi). The parsers are built from the committed .br blobs, which CI's
+  # "Committed parser blobs are current" step keeps in sync with the grammars.
+  python_matrix:
+    name: List Python distributions
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      grammars: ${{ steps.list.outputs.grammars }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: echo "grammars=$(jq -c '[.grammars[].path | if . == "." then "base" else . end]' tree-sitter.json)" >> "$GITHUB_OUTPUT"
+
+  build_sdist:
+    name: Build source dist (${{ matrix.grammar }})
+    needs: python_matrix
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        grammar: ${{ fromJSON(needs.python_matrix.outputs.grammars) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - uses: tree-sitter/setup-action/cli@v2
-      - name: Install dependencies
-        run: |-
-          if jq -e "$JQ_SCRIPT" package.json >/dev/null; then
-            npm i --ignore-scripts --omit peer --omit optional
-          fi
-        env:
-          JQ_SCRIPT: >-
-            .dependencies + .devDependencies |
-            with_entries(select(
-            (.key | startswith("tree-sitter-"))
-            and (.key != "tree-sitter-cli")
-            )) | length > 0
-      # ClickHouse's generate step can peak near the runner's memory limit;
-      # swap gives it headroom instead of an OOM kill ("the runner has
-      # received a shutdown signal"). Same issue and fix as ci.yml's
-      # clickhouse shard - this job regenerates every grammar sequentially
-      # on the same runner, so it hits the identical ceiling.
-      - name: Increase swap (ClickHouse generate is memory-bound)
-        run: |
-          sudo swapoff -a || true
-          sudo fallocate -l 12G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
-          free -h
-      - name: Regenerate parser
-        shell: bash
-        run: |
-          while read -r grammar_dir; do
-            pushd "$grammar_dir"
-            tree-sitter generate
-            popd > /dev/null
-          done < <(jq -r '.grammars[].path // "."' tree-sitter.json)
-        env:
-          TREE_SITTER_ABI_VERSION: 15
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Inflates the committed blobs and writes each dialect's highlights.bundled.scm.
+      - run: node scripts/inflate-parsers.js
+      - run: node scripts/stage-packages.js python
       # `python -mbuild -n` below builds *without* isolation, so pyproject's
       # [build-system].requires are not installed for us. brotli is one of
       # them - setup.py inflates the committed parser.c.br blobs at import
-      # time and dies with ModuleNotFoundError without it. Upstream's
-      # package-pypi.yml has no brotli dependency, so keep this addition when
-      # re-diffing against it.
-      # setup.py packages each dialect's highlights.bundled.scm, a gitignored
-      # build output generated from the queries and node-types.json.br.
-      - run: node scripts/bundle-highlights.js
+      # time and dies with ModuleNotFoundError without it.
       - run: pip install --upgrade pip build setuptools wheel brotli
-      - run: python -mbuild -n -s
+      - name: Build the sdist
+        run: |
+          if [ "${{ matrix.grammar }}" = base ]; then dir=.; else dir="packages/python/${{ matrix.grammar }}"; fi
+          python -mbuild -n -s -o dist "$dir"
       - uses: actions/upload-artifact@v4
         with:
-          name: dist-sources
+          name: dist-sources-${{ matrix.grammar }}
           path: dist/*.tar.gz
           retention-days: 2
 
   build_wheels:
-    name: Build wheels on ${{ matrix.os }}
+    name: Wheel ${{ matrix.grammar }} on ${{ matrix.os }}
+    needs: python_matrix
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     strategy:
-      # A single arch OOMing during generate shouldn't cancel the others -
-      # they're independent wheels, and cancelling them wastes a full
-      # rebuild on the next retry.
+      # A single arch failing shouldn't cancel the others - they're
+      # independent wheels, and cancelling them wastes a full rebuild on the
+      # next retry.
       fail-fast: false
       matrix:
+        grammar: ${{ fromJSON(needs.python_matrix.outputs.grammars) }}
         os:
           - windows-2025
           - windows-11-arm
@@ -160,60 +153,30 @@ jobs:
           - macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - uses: tree-sitter/setup-action/cli@v2
-      - name: Install dependencies
-        shell: bash
-        run: |-
-          if jq -e "$JQ_SCRIPT" package.json >/dev/null; then
-            npm i --ignore-scripts --omit peer --omit optional
-          fi
-        env:
-          JQ_SCRIPT: >-
-            .dependencies + .devDependencies |
-            with_entries(select(
-            (.key | startswith("tree-sitter-"))
-            and (.key != "tree-sitter-cli")
-            )) | length > 0
-      # Linux-only: fallocate/mkswap/swapon need sudo and a Linux kernel.
-      # ClickHouse's generate step is the one that peaks near the runner's
-      # memory limit (see ci.yml's clickhouse shard); swap gives it headroom
-      # instead of an OOM kill ("the runner has received a shutdown signal").
-      - name: Increase swap (ClickHouse generate is memory-bound)
-        if: runner.os == 'Linux'
-        run: |
-          sudo swapoff -a || true
-          sudo fallocate -l 12G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
-          free -h
-      - name: Regenerate parser
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/inflate-parsers.js
+      - run: node scripts/stage-packages.js python
+      - name: Pick the package directory
         shell: bash
         run: |
-          while read -r grammar_dir; do
-            grammar_dir="${grammar_dir%$'\r'}"
-            pushd "$grammar_dir"
-            tree-sitter generate
-            popd > /dev/null
-          done < <(jq -r '.grammars[].path // "."' tree-sitter.json)
-        env:
-          TREE_SITTER_ABI_VERSION: 15
-      # setup.py packages each dialect's highlights.bundled.scm, a gitignored
-      # build output generated from the queries and node-types.json.br.
-      - run: node scripts/bundle-highlights.js
+          if [ "${{ matrix.grammar }}" = base ]; then dir=.; else dir="packages/python/${{ matrix.grammar }}"; fi
+          echo "PACKAGE_DIR=$dir" >> "$GITHUB_ENV"
       - uses: pypa/cibuildwheel@v4.1
         with:
+          package-dir: ${{ env.PACKAGE_DIR }}
           output-dir: dist
         env:
           CIBW_ARCHS: native
       - uses: actions/upload-artifact@v4
         with:
           path: dist/*.whl
-          name: dist-wheels-${{ matrix.os }}
+          name: dist-wheels-${{ matrix.grammar }}-${{ matrix.os }}
           retention-days: 2
 
   pypi-publish:
-    name: Publish Python package
+    name: Publish Python packages
     needs: [build_sdist, build_wheels]
     runs-on: ubuntu-latest
     environment:
@@ -223,14 +186,32 @@ jobs:
       id-token: write
       contents: read
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/download-artifact@v4
         with:
           path: dist
           pattern: dist-*
           merge-multiple: true
-      - run: ls -l dist
+      # The base package pins its dialects exactly (extras), so the dialects go up first.
+      # Base files are named tree_sitter_sql_polyglot-<version>..., dialects
+      # tree_sitter_sql_polyglot_<dialect>-<version>...
+      - name: Set the base package aside
+        run: |
+          mkdir dist-base
+          mv dist/tree_sitter_sql_polyglot-[0-9]* dist-base/
+          ls -l dist dist-base
       - name: Package sizes are within budget
         run: |
-          node scripts/check-sizes.js sdist dist/*.tar.gz
-          node scripts/check-sizes.js wheel dist/*.whl
-      - uses: pypa/gh-action-pypi-publish@release/v1
+          node scripts/check-sizes.js sdist dist/*.tar.gz dist-base/*.tar.gz
+          node scripts/check-sizes.js wheel dist/*.whl dist-base/*.whl
+      - name: Publish the dialects
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist
+      - name: Publish the base package
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist-base

@@ -577,9 +577,9 @@ ${dialectDecls}
   writeFileSync(`${ROOT}/bindings/node/index.d.ts`, content);
 }
 
-// ── Python: binding.c + binding_<dialect>.c ─────────────────────────────────
-// One extension module per dialect (own PyInit_), so __init__.py's
-// __getattr__ can import just one on first access.
+// ── Python: binding.c ───────────────────────────────────────────────────────
+// Base only. Each dialect's own extension module is generated into its own package by
+// scripts/stage-packages.js.
 {
   const content = `#include <Python.h>
 
@@ -620,96 +620,58 @@ PyMODINIT_FUNC PyInit__binding(void) {
   writeFileSync(`${ROOT}/bindings/python/tree_sitter_sql/binding.c`, content);
 }
 
-for (const d of DIALECTS) {
-  const content = `#include <Python.h>
-
-typedef struct TSLanguage TSLanguage;
-
-TSLanguage *${d.cSymbol}(void);
-
-static PyObject* _binding_language_${d.ident}(PyObject *Py_UNUSED(self), PyObject *Py_UNUSED(args)) {
-    return PyCapsule_New(${d.cSymbol}(), "tree_sitter.Language", NULL);
-}
-
-static struct PyModuleDef_Slot slots[] = {
-#ifdef Py_GIL_DISABLED
-    {Py_mod_gil, Py_MOD_GIL_NOT_USED},
-#endif
-    {0, NULL}
-};
-
-static PyMethodDef methods[] = {
-    {"language_${d.ident}", _binding_language_${d.ident}, METH_NOARGS,
-     "Get the tree-sitter language for the ${d.grammarName} dialect."},
-    {NULL, NULL, 0, NULL}
-};
-
-static struct PyModuleDef module = {
-    .m_base = PyModuleDef_HEAD_INIT,
-    .m_name = "_binding_${d.ident}",
-    .m_doc = NULL,
-    .m_size = 0,
-    .m_methods = methods,
-    .m_slots = slots,
-};
-
-PyMODINIT_FUNC PyInit__binding_${d.ident}(void) {
-    return PyModuleDef_Init(&module);
-}
-`;
-  writeFileSync(`${ROOT}/bindings/python/tree_sitter_sql/binding_${d.ident}.c`, content);
-}
-
 // ── Python: bindings/python/tree_sitter_sql/__init__.py ─────────────────────
-// PEP 562 module-level __getattr__ imports each dialect's extension module
-// only on first access, instead of eagerly re-exporting all 22.
+// PEP 562 module-level __getattr__ imports each dialect's own package
+// (tree_sitter_sql_<dialect>, see scripts/stage-packages.js) only on first access. A dialect that
+// is not installed raises an ImportError naming the extra that provides it.
 {
-  const reexports = DIALECTS.map((d) => `"language_${d.ident}": "_binding_${d.ident}",`).join('\n    ');
+  const reexports = DIALECTS.map((d) => `"language_${d.ident}": "${d.ident}",`).join('\n    ');
   const allNames = DIALECTS.map((d) => `"language_${d.ident}"`).join(',\n    ');
   const queryNames = DIALECTS.map((d) => `"HIGHLIGHTS_QUERY_${d.upper}"`).join(',\n    ');
 
-  const content = `"""Tree-sitter Grammar for SQL"""
+  const content = `"""Tree-sitter Grammar for SQL (ANSI base; dialects are optional extras)"""
 
 import importlib
 from importlib.resources import files as _files
 
 from ._binding import language
 
-# name -> extension module holding it, for the lazy __getattr__ below.
-_DIALECT_MODULES = {
+# name -> dialect, for the lazy __getattr__ below. Each dialect lives in its own distribution,
+# tree-sitter-sql-polyglot-<dialect>, importable as tree_sitter_sql_<dialect>.
+_DIALECTS = {
     ${reexports}
 }
 
 
-def _get_query(name, file):
-    query = _files(f"{__package__}.queries") / file
-    globals()[name] = query.read_text()
-    return globals()[name]
+def _dialect_module(dialect):
+    module = f"tree_sitter_sql_{dialect}"
+    try:
+        return importlib.import_module(module)
+    except ModuleNotFoundError as e:
+        if e.name != module:
+            raise
+        raise ImportError(
+            f"the {dialect} dialect is not installed; "
+            f'install it with: pip install "tree-sitter-sql-polyglot[{dialect}]"'
+        ) from e
 
 
 def __getattr__(name):
-    if name in _DIALECT_MODULES:
-        module = importlib.import_module(f".{_DIALECT_MODULES[name]}", __package__)
-        fn = getattr(module, name)
+    if name in _DIALECTS:
+        fn = _dialect_module(_DIALECTS[name]).language
         globals()[name] = fn
         return fn
 
-    # NOTE: uncomment these to include any queries that this grammar contains:
-
     if name == "HIGHLIGHTS_QUERY":
-        return _get_query("HIGHLIGHTS_QUERY", "highlights.scm")
+        globals()[name] = (_files(f"{__package__}.queries") / "highlights.scm").read_text()
+        return globals()[name]
     # A dialect's standalone highlights (see scripts/bundle-highlights.js);
     # the base HIGHLIGHTS_QUERY does not compile against a dialect.
     if name.startswith("HIGHLIGHTS_QUERY_"):
         dialect = name[len("HIGHLIGHTS_QUERY_"):].lower()
-        if f"language_{dialect}" in _DIALECT_MODULES:
-            return _get_query(name, f"highlights_{dialect}.scm")
-    # if name == "INJECTIONS_QUERY":
-    #     return _get_query("INJECTIONS_QUERY", "injections.scm")
-    # if name == "LOCALS_QUERY":
-    #     return _get_query("LOCALS_QUERY", "locals.scm")
-    # if name == "TAGS_QUERY":
-    #     return _get_query("TAGS_QUERY", "tags.scm")
+        if f"language_{dialect}" in _DIALECTS:
+            globals()[name] = _dialect_module(dialect).HIGHLIGHTS_QUERY
+            return globals()[name]
 
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -719,9 +681,6 @@ __all__ = [
     ${allNames},
     "HIGHLIGHTS_QUERY",
     ${queryNames},
-    # "INJECTIONS_QUERY",
-    # "LOCALS_QUERY",
-    # "TAGS_QUERY",
 ]
 
 
