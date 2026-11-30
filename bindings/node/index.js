@@ -57,4 +57,7 @@ for (const [prop, path] of queries) {
   lazyQuery(binding, prop, path);
 }
 
+// Dialects are wasm files; this loads one as a web-tree-sitter Language (docs/wasm.md).
+export { load as loadWasm } from "./wasm.js";
+
 export default binding;

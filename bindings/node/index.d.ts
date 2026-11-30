@@ -59,3 +59,10 @@ declare const binding: {
 
 export default binding;
 
+/**
+ * Loads a dialect from its WebAssembly file: a dialect name such as `"postgres"` (found through
+ * `$TSSQL_WASM_DIR`, the cache or the release download) or a path to a `.wasm` file. The result is a
+ * web-tree-sitter `Language` and works only with web-tree-sitter's `Parser`. Needs the optional
+ * peer dependency `web-tree-sitter`.
+ */
+export function loadWasm(target: string): Promise<unknown>;

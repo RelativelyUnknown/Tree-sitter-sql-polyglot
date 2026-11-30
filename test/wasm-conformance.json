@@ -1,0 +1,24 @@
+{
+  "comment": "Cases every wasm loader (Node, Rust, Python) must pass; see docs/wasm.md. Each binding's test reads this file. 'dialect' cases need a built dialect wasm, given by TSSQL_TEST_WASM, and are skipped without it.",
+  "env": {
+    "wasm_dir": "TSSQL_WASM_DIR",
+    "cache_dir": "TSSQL_CACHE_DIR",
+    "offline": "TSSQL_OFFLINE",
+    "release_url": "TSSQL_RELEASE_URL"
+  },
+  "cases": [
+    { "id": "path-with-separator", "needs_wasm": true, "target": "{wasm}", "expect": "loads" },
+    { "id": "path-by-extension", "needs_wasm": true, "target": "relative.wasm", "setup": "copy wasm to ./relative.wasm", "expect": "loads" },
+    { "id": "path-missing", "target": "{tmp}/missing.wasm", "expect": "error", "message_contains": ["missing.wasm"] },
+    { "id": "name-from-wasm-dir", "needs_wasm": true, "target": "sample", "setup": "copy wasm to $TSSQL_WASM_DIR/sample.wasm", "expect": "loads" },
+    { "id": "name-from-cache", "needs_wasm": true, "target": "sample", "setup": "copy wasm to <cache>/<version>/sample.wasm, no TSSQL_WASM_DIR", "expect": "loads" },
+    { "id": "wasm-dir-wins-over-cache", "needs_wasm": true, "target": "sample", "setup": "valid file in $TSSQL_WASM_DIR, invalid file in the cache", "expect": "loads" },
+    { "id": "offline-not-found", "target": "sample", "env": { "TSSQL_OFFLINE": "1" }, "expect": "error", "message_contains": ["sample.wasm", "TSSQL_WASM_DIR", "cache", "TSSQL_OFFLINE"] },
+    { "id": "not-found-lists-locations-in-order", "target": "sample", "env": { "TSSQL_OFFLINE": "1" }, "expect": "error", "order": ["TSSQL_WASM_DIR", "cache", "download"] },
+    { "id": "invalid-name", "target": "../escape", "expect": "path-or-error" },
+    { "id": "not-a-language", "target": "{tmp}/garbage.wasm", "setup": "write 'not wasm' to garbage.wasm", "expect": "error", "message_contains": ["garbage.wasm"] },
+    { "id": "download-verifies-checksum", "needs_wasm": true, "target": "sample", "env": { "TSSQL_RELEASE_URL": "{server}" }, "setup": "serve sample.wasm and a matching SHA256SUMS", "expect": "loads_and_caches" },
+    { "id": "download-checksum-mismatch", "needs_wasm": true, "target": "sample", "env": { "TSSQL_RELEASE_URL": "{server}" }, "setup": "serve sample.wasm and a SHA256SUMS with a different hash", "expect": "error", "message_contains": ["checksum mismatch"], "must_not_cache": true },
+    { "id": "local-files-are-not-checksummed", "needs_wasm": true, "target": "{wasm}", "expect": "loads" }
+  ]
+}

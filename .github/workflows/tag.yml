@@ -32,3 +32,85 @@ jobs:
           generate_release_notes: true
           files: |
             tree-sitter-sql-${{ github.ref_name }}.tar.gz
+
+  # One platform-independent <grammar>.wasm per grammar (base.wasm for the ANSI base) plus SHA256SUMS,
+  # attached to the same draft release. The registry packages carry only the ANSI base; this is how
+  # every dialect ships. Built from the committed .br blobs (CI keeps them identical to the grammars).
+  wasm-grammars:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      grammars: ${{ steps.list.outputs.grammars }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: echo "grammars=$(jq -c '[.grammars[].path | if . == "." then "base" else . end]' tree-sitter.json)" >> "$GITHUB_OUTPUT"
+
+  wasm-build:
+    name: wasm (${{ matrix.grammar }})
+    needs: wasm-grammars
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        grammar: ${{ fromJSON(needs.wasm-grammars.outputs.grammars) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: tree-sitter/setup-action@v2
+        with:
+          install-lib: false
+          tree-sitter-ref: v0.27.1
+      - run: node scripts/inflate-parsers.js
+      # The CLI downloads the wasi-sdk it needs on first use.
+      - name: Build the wasm file
+        run: |
+          mkdir -p wasm
+          if [ "${{ matrix.grammar }}" = base ]; then dir=.; else dir="${{ matrix.grammar }}"; fi
+          tree-sitter build --wasm -o "wasm/${{ matrix.grammar }}.wasm" "$dir"
+      - run: ls -l wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-${{ matrix.grammar }}
+          path: wasm/*.wasm
+          retention-days: 2
+
+  wasm-release:
+    needs: [wasm-build, parser-artifacts]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: wasm
+          pattern: wasm-*
+          merge-multiple: true
+      - name: Checksums
+        working-directory: wasm
+        run: |
+          sha256sum *.wasm > SHA256SUMS
+          cat SHA256SUMS
+      # Loads a built dialect through the Node loader and runs the shared conformance cases.
+      - name: Loader conformance tests
+        run: |
+          npm install --no-save --ignore-scripts web-tree-sitter
+          TSSQL_TEST_WASM="$PWD/wasm/sqlite.wasm" node --test bindings/node/wasm_test.js
+      - name: Every grammar has a wasm file
+        run: |
+          expected=$(jq -r '.grammars | length' tree-sitter.json)
+          actual=$(ls wasm/*.wasm | wc -l)
+          test "$expected" = "$actual" || { echo "expected $expected wasm files, found $actual"; exit 1; }
+      - name: Upload to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            wasm/*.wasm
+            wasm/SHA256SUMS

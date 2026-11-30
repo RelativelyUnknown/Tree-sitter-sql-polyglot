@@ -339,6 +339,9 @@ for (const [prop, path] of queries) {
   lazyQuery(binding, prop, path);
 }
 
+// Dialects are wasm files; this loads one as a web-tree-sitter Language (docs/wasm.md).
+export { load as loadWasm } from "./wasm.js";
+
 export default binding;
 `;
   writeFileSync(`${ROOT}/bindings/node/index.js`, content);
@@ -407,13 +410,19 @@ declare const binding: {
 
 export default binding;
 
+/**
+ * Loads a dialect from its WebAssembly file: a dialect name such as \`"postgres"\` (found through
+ * \`$TSSQL_WASM_DIR\`, the cache or the release download) or a path to a \`.wasm\` file. The result is a
+ * web-tree-sitter \`Language\` and works only with web-tree-sitter's \`Parser\`. Needs the optional
+ * peer dependency \`web-tree-sitter\`.
+ */
+export function loadWasm(target: string): Promise<unknown>;
 `;
   writeFileSync(`${ROOT}/bindings/node/index.d.ts`, content);
 }
 
 // ── Python: binding.c ───────────────────────────────────────────────────────
-// Base only. Each dialect's own extension module is generated into its own package by
-// scripts/stage-packages.js.
+// Base only; dialects are wasm files.
 {
   const content = `#include <Python.h>
 
