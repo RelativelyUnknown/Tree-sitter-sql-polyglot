@@ -5,14 +5,17 @@ title: Usage
 # Usage
 
 The package on each registry is the **ANSI base only**. The 22 dialects are not published as
-packages: each is one WebAssembly file, `<dialect>.wasm`, attached to every
+packages: each is a native shared library per platform (`postgres-linux-x64.so`,
+`postgres-macos-arm64.dylib`, `postgres-windows-x64.dll`, ...) attached to every
 [GitHub release](https://github.com/RelativelyUnknown/Tree-sitter-sql-polyglot/releases) together
-with a `SHA256SUMS` file. The wasm loader in each binding finds the file (or downloads and caches it)
-and loads it. See [Wasm dialects](/wasm).
+with a `SHA256SUMS` file. A loader in the Python, Node and Rust bindings finds the file for your
+platform, downloads and caches it on first use, and returns the ordinary language object, so a
+dialect works with the same `Parser` as the base. See [Dialect libraries](/dialects).
 
 Upgrading from 0.1.x: a plain install used to include every dialect as a native parser. It no longer
-does. Native `language_postgres()`, `{ postgres }` and `LANGUAGE_POSTGRES` are gone; load the dialect
-from its wasm file instead. Go, Swift and C/CMake still build dialects from this repository.
+does. Native `language_postgres()`, `{ postgres }` and `LANGUAGE_POSTGRES` are gone; use
+`load_dialect("postgres")` (Python), `loadDialect("postgres")` (Node) or `load_dialect("postgres", None)`
+(Rust, feature `load`) instead. Go, Swift and C/CMake still build dialects from this repository.
 
 ## Python
 
@@ -24,7 +27,8 @@ pip install tree-sitter-sql-polyglot
 from tree_sitter import Language, Parser
 import tree_sitter_sql
 
-parser = Parser(Language(tree_sitter_sql.language()))           # ANSI base
+parser = Parser(Language(tree_sitter_sql.language()))                         # ANSI base
+parser = Parser(Language(tree_sitter_sql.load_dialect("postgres")))           # a dialect: downloaded once, then cached
 
 tree = parser.parse(b"SELECT * FROM users WHERE id = 1")
 ```
@@ -39,15 +43,18 @@ npm install @relativelyunknown/tree-sitter-sql-polyglot
 import Parser from "tree-sitter";
 import SQL from "@relativelyunknown/tree-sitter-sql-polyglot";
 
+import { loadDialect } from "@relativelyunknown/tree-sitter-sql-polyglot";
+
 const parser = new Parser();
-parser.setLanguage(SQL);       // ANSI base
+parser.setLanguage(SQL);                               // ANSI base
+parser.setLanguage(await loadDialect("postgres"));     // a dialect: downloaded once, then cached
 
 const tree = parser.parse("SELECT * FROM users WHERE id = 1");
 ```
 
 ## Rust
 
-The crate compiles the ANSI base only.
+The crate compiles the ANSI base only. The optional `load` feature adds `load_dialect`.
 
 ```toml
 [dependencies]
@@ -60,6 +67,9 @@ use tree_sitter_sql_polyglot::LANGUAGE;
 
 let mut parser = tree_sitter::Parser::new();
 parser.set_language(&LANGUAGE.into())?;            // ANSI base
+// a dialect, with the `load` feature: downloaded once, then cached
+let postgres = tree_sitter_sql_polyglot::load_dialect("postgres", None)?;
+parser.set_language(&postgres.into())?;
 
 let tree = parser.parse("SELECT * FROM users WHERE id = 1", None).unwrap();
 ```

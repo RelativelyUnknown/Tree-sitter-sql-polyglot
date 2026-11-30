@@ -1,6 +1,7 @@
 //! This crate provides the ANSI SQL language support for the [tree-sitter][] parsing library.
 //!
-//! Dialects are not compiled in: they ship as WebAssembly files (see the wasm loader in the docs).
+//! Dialects are not compiled in: they ship as native shared libraries on the GitHub release. With the
+//! `load` feature, [`load_dialect`] finds one, opens it and returns its [`LanguageFn`] (docs/dialects.md).
 //!
 //! Typically, you will use the [LANGUAGE][] constant to add this language to a
 //! tree-sitter [Parser][], and then use the parser to parse some code:
@@ -21,6 +22,15 @@
 //! [tree-sitter]: https://tree-sitter.github.io/
 
 use tree_sitter_language::LanguageFn;
+
+#[cfg(feature = "load")]
+mod load;
+#[cfg(feature = "load")]
+mod symbols;
+#[cfg(feature = "load")]
+pub use load::{cache_dir, library_name, load_dialect, load_dialect_with, ErrorKind, LoadError};
+#[cfg(all(test, feature = "load"))]
+mod load_tests;
 
 extern "C" {
     fn tree_sitter_sql() -> *const ();

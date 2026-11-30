@@ -48,7 +48,7 @@ const DIALECTS = DIALECT_DIRS.map((dir) => {
 });
 
 // ── Rust ────────────────────────────────────────────────────────────────────
-// The crate compiles the ANSI base only; dialects ship as wasm files.
+// The crate compiles the ANSI base only; dialects are native libraries the `load` feature opens.
 
 // The build script's inflate() and compile() are identical in the root crate and in every dialect crate.
 const RUST_BUILD_FNS = `fn out_dir() -> PathBuf {
@@ -117,7 +117,8 @@ fn compile(name: &str, ident: &str, src_dir: &Path) {
 {
   const content = `//! This crate provides the ANSI SQL language support for the [tree-sitter][] parsing library.
 //!
-//! Dialects are not compiled in: they ship as WebAssembly files (see the wasm loader in the docs).
+//! Dialects are not compiled in: they ship as native shared libraries on the GitHub release. With the
+//! \`load\` feature, [\`load_dialect\`] finds one, opens it and returns its [\`LanguageFn\`] (docs/dialects.md).
 //!
 //! Typically, you will use the [LANGUAGE][] constant to add this language to a
 //! tree-sitter [Parser][], and then use the parser to parse some code:
@@ -138,6 +139,15 @@ fn compile(name: &str, ident: &str, src_dir: &Path) {
 //! [tree-sitter]: https://tree-sitter.github.io/
 
 use tree_sitter_language::LanguageFn;
+
+#[cfg(feature = "load")]
+mod load;
+#[cfg(feature = "load")]
+mod symbols;
+#[cfg(feature = "load")]
+pub use load::{cache_dir, library_name, load_dialect, load_dialect_with, ErrorKind, LoadError};
+#[cfg(all(test, feature = "load"))]
+mod load_tests;
 
 extern "C" {
     fn tree_sitter_sql() -> *const ();
@@ -229,6 +239,8 @@ const GYP_CFLAGS_CONDITIONS = `            "conditions": [
 // Base only; dialects are wasm files.
 {
   const content = `#include <napi.h>
+#include <uv.h>
+#include <string>
 
 typedef struct TSLanguage TSLanguage;
 
@@ -236,11 +248,41 @@ extern "C" TSLanguage *tree_sitter_sql();
 
 ${LANGUAGE_TYPE_TAG_DECL}
 
+// loadLibrary(path, symbol): opens a dialect's shared library (docs/dialects.md) and wraps the
+// TSLanguage its exported function returns, the same way the base grammar is wrapped. The library
+// stays loaded for the life of the process: the language points into it.
+Napi::Value LoadLibrary(const Napi::CallbackInfo &info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 2 || !info[0].IsString() || !info[1].IsString()) {
+        throw Napi::TypeError::New(env, "loadLibrary(path, symbol) takes two strings");
+    }
+    std::string path = info[0].As<Napi::String>().Utf8Value();
+    std::string symbol = info[1].As<Napi::String>().Utf8Value();
+
+    uv_lib_t *lib = new uv_lib_t;
+    if (uv_dlopen(path.c_str(), lib) != 0) {
+        std::string message = path + " could not be opened as a library: " + uv_dlerror(lib);
+        uv_dlclose(lib);
+        delete lib;
+        throw Napi::Error::New(env, message);
+    }
+    void *function = nullptr;
+    if (uv_dlsym(lib, symbol.c_str(), &function) != 0) {
+        uv_dlclose(lib);
+        delete lib;
+        throw Napi::Error::New(env, path + " has no symbol " + symbol);
+    }
+    auto language = Napi::External<TSLanguage>::New(env, reinterpret_cast<TSLanguage *(*)()>(function)());
+    language.TypeTag(&LANGUAGE_TYPE_TAG);
+    return language;
+}
+
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports["name"] = Napi::String::New(env, "sql");
     auto language = Napi::External<TSLanguage>::New(env, tree_sitter_sql());
     language.TypeTag(&LANGUAGE_TYPE_TAG);
     exports["language"] = language;
+    exports["loadLibrary"] = Napi::Function::New(env, LoadLibrary, "loadLibrary");
     return exports;
 }
 
@@ -278,7 +320,7 @@ ${baseTarget}
 }
 
 // ── Node: bindings/node/index.js ────────────────────────────────────────────
-// The ANSI base only. Dialects are WebAssembly files (see bindings/node/wasm.js).
+// The ANSI base, plus loadDialect() for the dialects' native libraries (docs/dialects.md).
 {
   const content = `import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -339,8 +381,10 @@ for (const [prop, path] of queries) {
   lazyQuery(binding, prop, path);
 }
 
-// Dialects are wasm files; this loads one as a web-tree-sitter Language (docs/wasm.md).
-export { load as loadWasm } from "./wasm.js";
+// Dialects are native shared libraries (docs/dialects.md); this opens one with the base addon.
+import { load } from "./dialects.js";
+
+export const loadDialect = (target, symbol) => load(binding, target, symbol);
 
 export default binding;
 `;
@@ -411,12 +455,12 @@ declare const binding: {
 export default binding;
 
 /**
- * Loads a dialect from its WebAssembly file: a dialect name such as \`"postgres"\` (found through
- * \`$TSSQL_WASM_DIR\`, the cache or the release download) or a path to a \`.wasm\` file. The result is a
- * web-tree-sitter \`Language\` and works only with web-tree-sitter's \`Parser\`. Needs the optional
- * peer dependency \`web-tree-sitter\`.
+ * Opens a dialect's native shared library and returns an object to pass to \`parser.setLanguage()\`.
+ * \`target\` is a dialect name such as \`"postgres"\` (found through \`$TSSQL_LIB_DIR\`, the cache or
+ * the release download) or a path to a library; for a path whose file name does not start with a
+ * dialect name, \`symbol\` names the exported \`tree_sitter_*\` function.
  */
-export function loadWasm(target: string): Promise<unknown>;
+export function loadDialect(target: string, symbol?: string): Promise<{ name: string; language: unknown }>;
 `;
   writeFileSync(`${ROOT}/bindings/node/index.d.ts`, content);
 }
@@ -464,15 +508,16 @@ PyMODINIT_FUNC PyInit__binding(void) {
 }
 
 // ── Python: bindings/python/tree_sitter_sql/__init__.py(i) ──────────────────
-// The ANSI base only. Dialects are WebAssembly files (see tree_sitter_sql/wasm.py).
+// The ANSI base, plus load_dialect() for the dialects' native libraries (docs/dialects.md).
 {
-  const content = `"""Tree-sitter Grammar for SQL (ANSI base; dialects are wasm files)"""
+  const content = `"""Tree-sitter Grammar for SQL (ANSI base; dialects are native libraries, see load_dialect)"""
 
 from importlib.resources import files as _files
 
 from ._binding import language
+from .dialects import load_dialect
 
-__all__ = ["language", "HIGHLIGHTS_QUERY"]
+__all__ = ["language", "load_dialect", "HIGHLIGHTS_QUERY"]
 
 
 def __getattr__(name):
@@ -500,8 +545,22 @@ TAGS_QUERY: Final[str] | None
 
 def language() -> CapsuleType:
     """The tree-sitter language function for this grammar."""
+
+def load_dialect(target: str, symbol: str | None = None) -> CapsuleType:
+    """Opens a dialect's native library (a name such as "postgres", or a path) and returns its language."""
 `;
   writeFileSync(`${ROOT}/bindings/python/tree_sitter_sql/__init__.pyi`, stub);
+}
+
+// ── Dialect tables: dialect name -> exported symbol, for the dialect loaders (docs/dialects.md) ──
+{
+  const symbols = Object.fromEntries(DIALECTS.map((d) => [d.ident, d.cSymbol]));
+  const header = 'Generated by scripts/generate-bindings.js from tree-sitter.json; do not edit.';
+  writeFileSync(`${ROOT}/bindings/python/tree_sitter_sql/_dialects.py`,
+    `# ${header}\nSYMBOLS = {\n${Object.entries(symbols).map(([k, v]) => `    "${k}": "${v}",`).join('\n')}\n}\n`);
+  writeFileSync(`${ROOT}/bindings/node/dialect-symbols.json`, `${JSON.stringify(symbols, null, 2)}\n`);
+  writeFileSync(`${ROOT}/bindings/rust/symbols.rs`,
+    `// ${header}\npub const SYMBOLS: &[(&str, &str)] = &[\n${Object.entries(symbols).map(([k, v]) => `    ("${k}", "${v}"),`).join('\n')}\n];\n`);
 }
 
 // ── Go: bindings/go/<dialect>/binding.go + binding_test.go ──────────────────

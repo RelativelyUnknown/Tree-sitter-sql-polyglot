@@ -19,7 +19,7 @@ mixes several dialects into one permissive grammar.
 ## Install
 
 ```bash
-pip install tree-sitter-sql-polyglot                      # the ANSI base; dialects are wasm files, see docs/usage.md
+pip install tree-sitter-sql-polyglot                      # the ANSI base; dialects are native libraries loaded on demand, see docs/usage.md
 npm install @relativelyunknown/tree-sitter-sql-polyglot
 cargo add tree-sitter-sql-polyglot
 go get github.com/relativelyunknown/tree-sitter-sql-polyglot/bindings/go/postgres

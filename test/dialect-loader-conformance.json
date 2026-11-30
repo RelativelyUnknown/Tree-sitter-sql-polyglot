@@ -1,0 +1,28 @@
+{
+  "comment": "Cases every dialect loader (Node, Python, Rust) must pass; see docs/dialects.md. Each binding's tests read this file and fail if a case has no test. Cases with needs_lib use a built shared library of the sqlite dialect, given by TSSQL_TEST_LIB, and are skipped without it.",
+  "env": {
+    "lib_dir": "TSSQL_LIB_DIR",
+    "cache_dir": "TSSQL_CACHE_DIR",
+    "offline": "TSSQL_OFFLINE",
+    "release_url": "TSSQL_RELEASE_URL"
+  },
+  "cases": [
+    { "id": "path-with-separator", "needs_lib": true, "expect": "loads, symbol inferred from the file name (sqlite-<os>-<arch>.<ext>)" },
+    { "id": "path-by-extension", "needs_lib": true, "expect": "a bare file name ending in .so/.dylib/.dll is a path, not a dialect name" },
+    { "id": "path-with-explicit-symbol", "needs_lib": true, "expect": "a file with an unrelated name loads when the symbol is passed" },
+    { "id": "path-unknown-symbol", "needs_lib": true, "expect": "error naming the file and the symbol when the file has no such symbol" },
+    { "id": "path-no-symbol-for-unrelated-name", "needs_lib": true, "expect": "error asking for a symbol when it cannot be inferred from the file name" },
+    { "id": "path-missing", "expect": "error naming the missing file" },
+    { "id": "name-from-lib-dir", "needs_lib": true, "expect": "loads sqlite from $TSSQL_LIB_DIR/sqlite-<os>-<arch>.<ext>" },
+    { "id": "name-from-cache", "needs_lib": true, "expect": "loads sqlite from <cache>/tree-sitter-sql-polyglot/<version>/ with no TSSQL_LIB_DIR" },
+    { "id": "lib-dir-wins-over-cache", "needs_lib": true, "expect": "an invalid file in the cache is ignored when TSSQL_LIB_DIR has a valid one" },
+    { "id": "offline-not-found", "expect": "error naming the file, TSSQL_LIB_DIR, the cache and TSSQL_OFFLINE" },
+    { "id": "not-found-lists-locations-in-order", "expect": "TSSQL_LIB_DIR, then cache, then download, in that order in the message" },
+    { "id": "unknown-dialect", "expect": "error listing the dialect names when the name is not one of them" },
+    { "id": "unsupported-platform", "expect": "error naming the platform and the supported ones" },
+    { "id": "not-a-library", "expect": "error naming the file when the operating system rejects it" },
+    { "id": "download-verifies-checksum", "needs_lib": true, "expect": "downloads from TSSQL_RELEASE_URL, verifies SHA256SUMS, caches, loads" },
+    { "id": "download-checksum-mismatch", "needs_lib": true, "expect": "error 'checksum mismatch' and nothing cached" },
+    { "id": "local-files-are-not-checksummed", "needs_lib": true, "expect": "files from paths and TSSQL_LIB_DIR load without any SHA256SUMS" }
+  ]
+}

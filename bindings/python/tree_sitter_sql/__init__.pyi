@@ -15,3 +15,6 @@ TAGS_QUERY: Final[str] | None
 
 def language() -> CapsuleType:
     """The tree-sitter language function for this grammar."""
+
+def load_dialect(target: str, symbol: str | None = None) -> CapsuleType:
+    """Opens a dialect's native library (a name such as "postgres", or a path) and returns its language."""

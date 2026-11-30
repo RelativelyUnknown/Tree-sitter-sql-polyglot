@@ -33,84 +33,108 @@ jobs:
           files: |
             tree-sitter-sql-${{ github.ref_name }}.tar.gz
 
-  # One platform-independent <grammar>.wasm per grammar (base.wasm for the ANSI base) plus SHA256SUMS,
-  # attached to the same draft release. The registry packages carry only the ANSI base; this is how
-  # every dialect ships. Built from the committed .br blobs (CI keeps them identical to the grammars).
-  wasm-grammars:
+  # One native shared library per dialect and platform, <dialect>-<os>-<arch>.<so|dylib|dll>, plus
+  # SHA256SUMS, attached to the same draft release (docs/dialects.md). The registry packages carry only
+  # the ANSI base; this is how every dialect ships. zig cc cross-compiles all six platforms from one
+  # runner, from the committed .br blobs (CI keeps them identical to the grammars).
+  libs-grammars:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
-      grammars: ${{ steps.list.outputs.grammars }}
+      dialects: ${{ steps.list.outputs.dialects }}
     steps:
       - uses: actions/checkout@v4
       - id: list
-        run: echo "grammars=$(jq -c '[.grammars[].path | if . == "." then "base" else . end]' tree-sitter.json)" >> "$GITHUB_OUTPUT"
+        run: echo "dialects=$(jq -c '[.grammars[].path | select(. != ".")]' tree-sitter.json)" >> "$GITHUB_OUTPUT"
 
-  wasm-build:
-    name: wasm (${{ matrix.grammar }})
-    needs: wasm-grammars
+  libs-build:
+    name: libraries (${{ matrix.dialect }})
+    needs: libs-grammars
     runs-on: ubuntu-latest
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        grammar: ${{ fromJSON(needs.wasm-grammars.outputs.grammars) }}
+        dialect: ${{ fromJSON(needs.libs-grammars.outputs.dialects) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - uses: tree-sitter/setup-action@v2
+      - uses: actions/setup-python@v5
         with:
-          install-lib: false
-          tree-sitter-ref: v0.27.1
+          python-version: "3.12"
+      - run: pip install ziglang==0.17.1
       - run: node scripts/inflate-parsers.js
-      # The CLI downloads the wasi-sdk it needs on first use.
-      - name: Build the wasm file
+      - name: Build the libraries
         run: |
-          mkdir -p wasm
-          if [ "${{ matrix.grammar }}" = base ]; then dir=.; else dir="${{ matrix.grammar }}"; fi
-          tree-sitter build --wasm -o "wasm/${{ matrix.grammar }}.wasm" "$dir"
-      - run: ls -l wasm
+          mkdir -p libs
+          cd "${{ matrix.dialect }}"
+          while read -r target name ext; do
+            python -m ziglang cc -target "$target" -shared -O2 -s -std=c11 -fvisibility=hidden -I src \
+              -o "../libs/${{ matrix.dialect }}-$name.$ext" src/parser.c src/scanner.c
+          done <<'EOF'
+          x86_64-linux-gnu.2.17 linux-x64 so
+          aarch64-linux-gnu.2.17 linux-arm64 so
+          x86_64-macos macos-x64 dylib
+          aarch64-macos macos-arm64 dylib
+          x86_64-windows-gnu windows-x64 dll
+          aarch64-windows-gnu windows-arm64 dll
+          EOF
+          cd ..
+          rm -f libs/*.pdb libs/*.lib
+      - run: ls -l libs
       - uses: actions/upload-artifact@v4
         with:
-          name: wasm-${{ matrix.grammar }}
-          path: wasm/*.wasm
+          name: libs-${{ matrix.dialect }}
+          path: libs/*
           retention-days: 2
 
-  wasm-release:
-    needs: [wasm-build, parser-artifacts]
+  libs-release:
+    needs: [libs-build, parser-artifacts]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/download-artifact@v4
         with:
-          path: wasm
-          pattern: wasm-*
+          path: libs
+          pattern: libs-*
           merge-multiple: true
       - name: Checksums
-        working-directory: wasm
+        working-directory: libs
         run: |
-          sha256sum *.wasm > SHA256SUMS
+          sha256sum * > SHA256SUMS
           cat SHA256SUMS
-      # Loads a built dialect through the Node loader and runs the shared conformance cases.
+      - name: Every dialect has a library for every platform
+        run: |
+          expected=$(( ($(jq '.grammars | length' tree-sitter.json) - 1) * 6 ))
+          actual=$(ls libs | grep -vc '^SHA256SUMS$')
+          test "$expected" = "$actual" || { echo "expected $expected libraries, found $actual"; exit 1; }
+      # The linux-x64 libraries are the ones this runner can open: run the loader tests of every binding
+      # against a real one before anything is published.
       - name: Loader conformance tests
         run: |
-          npm install --no-save --ignore-scripts web-tree-sitter
-          TSSQL_TEST_WASM="$PWD/wasm/sqlite.wasm" node --test bindings/node/wasm_test.js
-      - name: Every grammar has a wasm file
-        run: |
-          expected=$(jq -r '.grammars | length' tree-sitter.json)
-          actual=$(ls wasm/*.wasm | wc -l)
-          test "$expected" = "$actual" || { echo "expected $expected wasm files, found $actual"; exit 1; }
+          export TSSQL_TEST_LIB="$PWD/libs/sqlite-linux-x64.so"
+          node scripts/inflate-parsers.js base
+          npm ci
+          node --test bindings/node/dialects_test.js
+          pip install ".[core]"
+          python -m unittest discover -s bindings/python/tests -p "test_dialects.py" -v
+          cargo test --features load load_tests
       - name: Upload to the release
         uses: softprops/action-gh-release@v2
         with:
           draft: true
           files: |
-            wasm/*.wasm
-            wasm/SHA256SUMS
+            libs/*

@@ -289,13 +289,14 @@ Use `spark/grammar.js` as the canonical example of `grammar(base, overrides)`.
    inventory regressions), so nothing else in the workflow changes.
 
 8. Wire the dialect into the bindings. The registry packages (PyPI, npm, crates.io) are the ANSI base only;
-   a dialect reaches users as `<dialect>.wasm` on the GitHub release (see docs/usage.md), so it needs no
-   package of its own:
-   - Add its entry to the root `tree-sitter.json`'s `grammars` array (copy the per-dialect one); the wasm
-     release job builds one `.wasm` per entry.
+   a dialect reaches users as `<dialect>-<os>-<arch>.<so|dylib|dll>` on the GitHub release (see docs/dialects.md),
+   so it needs no package of its own:
+   - Add its entry to the root `tree-sitter.json`'s `grammars` array (copy the per-dialect one); the release
+     job builds six libraries per entry (`scripts/generate-bindings.js` also writes each binding's dialect→symbol table from it).
    - Add `my_dialect` to the `DIALECT_DIRS` list at the top of `scripts/generate-bindings.js`, then run
      `node scripts/generate-bindings.js`. It regenerates the Go, Swift and C/CMake dialect bindings, which
-     still build dialects from the repository.
+     still build dialects from the repository, and the dialect→symbol tables the Python, Node and Rust
+     loaders use.
    - Add `my_dialect` to the hand-maintained lists: `scripts/compress-parsers.js`,
      `scripts/inflate-parsers.js`, `scripts/generate-all.js`, `scripts/bundle-highlights.js`, the `ORDER` in
      `scripts/changed-grammars.js`.

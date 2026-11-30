@@ -11,11 +11,12 @@ registry fails a pull request instead of a release.
 
 ## Layout
 
-Each registry carries one package, the ANSI base, compiled natively. Dialects are WebAssembly
-files on GitHub releases (`<dialect>.wasm` plus `SHA256SUMS`), so installing the package never
-compiles or downloads a dialect, and a dialect that outgrows a registry limit cannot block a release.
-Go, Swift and C/CMake still build dialects from the repository (see issue #32 for why Go and Swift
-do not build from a tag yet).
+Each registry carries one package, the ANSI base, compiled natively. Dialects are native shared
+libraries on GitHub releases, one per dialect and platform (`<dialect>-<os>-<arch>.<so|dylib|dll>`
+plus `SHA256SUMS`, see [Dialect libraries](/dialects)), so installing the package never compiles or
+downloads a dialect, and a dialect that outgrows a registry limit cannot block a release. Go, Swift
+and C/CMake still build dialects from the repository (see issue #32 for why Go and Swift do not
+build from a tag yet).
 
 ## Registry limits
 
@@ -39,7 +40,7 @@ Last checked 2026-11-30. Re-check the source before relying on a number.
 | npm tarball | 20 MiB | `publish.yml`, before `npm publish` |
 | sdist, each wheel | 20 MiB | `publish.yml`, before the PyPI upload |
 
-The blob budget is per grammar: it is what a wasm build of that dialect grows from.
+The blob budget is per grammar: it is what the dialect's shared libraries grow from.
 
 ```bash
 node scripts/check-sizes.js blobs            # every grammar

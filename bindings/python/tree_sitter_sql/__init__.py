@@ -1,10 +1,11 @@
-"""Tree-sitter Grammar for SQL (ANSI base; dialects are wasm files)"""
+"""Tree-sitter Grammar for SQL (ANSI base; dialects are native libraries, see load_dialect)"""
 
 from importlib.resources import files as _files
 
 from ._binding import language
+from .dialects import load_dialect
 
-__all__ = ["language", "HIGHLIGHTS_QUERY"]
+__all__ = ["language", "load_dialect", "HIGHLIGHTS_QUERY"]
 
 
 def __getattr__(name):
