@@ -121,8 +121,7 @@ export function classify(file, list) {
     file.startsWith('bindings/') ||
     /^(Cargo\.(toml|lock)|setup\.py|pyproject\.toml|Package\.swift|CMakeLists\.txt|binding\.gyp|go\.(mod|sum)|MANIFEST\.in)$/.test(file) ||
     file.startsWith('Sources/') ||
-    file.startsWith('Tests/') ||
-    file.startsWith('packages/')
+    file.startsWith('Tests/')
   ) {
     return { all: false, dialects: [], bindings: true };
   }
@@ -204,7 +203,7 @@ export function grammarFingerprint(lang, list) {
 // committed parser blobs and queries.
 export function bindingsFingerprint() {
   return treeFingerprint([
-    'bindings/', 'Sources/', 'Tests/', 'packages/', 'scripts/', 'queries/',
+    'bindings/', 'Sources/', 'Tests/', 'scripts/', 'queries/',
     ':(glob)**/src/*.br', ':(glob)*/queries/*.scm', ':(glob)*/tree-sitter.json',
     'Cargo.toml', 'Cargo.lock', 'setup.py', 'pyproject.toml', 'Package.swift', 'CMakeLists.txt',
     'binding.gyp', 'go.mod', 'go.sum', 'MANIFEST.in', 'package.json', 'package-lock.json', 'tree-sitter.json',

@@ -11,19 +11,11 @@ registry fails a pull request instead of a release.
 
 ## Layout
 
-The base package is ANSI only. Every dialect is its own package, built from the committed blobs by
-`scripts/stage-packages.js`. A dialect package carries its own copy of the base scanner and does
-not depend on the base package, so installing one dialect compiles one parser.
-
-| | Base | A dialect | Selecting dialects |
-| --- | --- | --- | --- |
-| PyPI | `tree-sitter-sql-polyglot` | `tree-sitter-sql-polyglot-<dialect>`, import `tree_sitter_sql_<dialect>` | `pip install "tree-sitter-sql-polyglot[postgres,teradata]"`, or `[all]` |
-| npm | `@relativelyunknown/tree-sitter-sql-polyglot` | `@relativelyunknown/tree-sitter-sql-polyglot-<dialect>` | install the packages you need (npm has no extras) |
-| crates.io | `tree-sitter-sql-polyglot` | `tree-sitter-sql-polyglot-<dialect>` | `features = ["postgres"]`, or `full` |
-
-The base pins its dialects to the same version, and every release publishes all of them, so a
-base release always has installable dialects. Go, Swift and C/CMake still select dialects inside one
-repository (see issue #32 for why Go and Swift do not build from a tag yet).
+Each registry carries one package, the ANSI base, compiled natively. Dialects are WebAssembly
+files on GitHub releases (`<dialect>.wasm` plus `SHA256SUMS`), so installing the package never
+compiles or downloads a dialect, and a dialect that outgrows a registry limit cannot block a release.
+Go, Swift and C/CMake still build dialects from the repository (see issue #32 for why Go and Swift
+do not build from a tag yet).
 
 ## Registry limits
 
@@ -43,12 +35,11 @@ Last checked 2026-11-30. Re-check the source before relying on a number.
 | Check | Budget | Where it runs |
 | --- | --- | --- |
 | compressed blobs of one grammar | 3 MiB | every grammar job in `ci.yml` |
-| `.crate`, each package | 5 MiB | `publish.yml`, before `cargo publish` |
-| npm tarball, each package | 20 MiB | `publish.yml`, before `npm publish` |
+| `.crate` | 5 MiB | `publish.yml`, before `cargo publish` |
+| npm tarball | 20 MiB | `publish.yml`, before `npm publish` |
 | sdist, each wheel | 20 MiB | `publish.yml`, before the PyPI upload |
 
-With one package per dialect these limits apply to each dialect on its own, so one large dialect no
-longer blocks the others.
+The blob budget is per grammar: it is what a wasm build of that dialect grows from.
 
 ```bash
 node scripts/check-sizes.js blobs            # every grammar

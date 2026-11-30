@@ -8,19 +8,10 @@ from setuptools.command.build_ext import build_ext
 from setuptools.command.egg_info import egg_info
 from wheel.bdist_wheel import bdist_wheel
 
-# The base package is ANSI only. Each dialect is its own distribution,
-# tree-sitter-sql-polyglot-<dialect> (staged by scripts/stage-packages.js), and an
-# extra of the same name installs it. The dialect list and the version come from
-# tree-sitter.json, the registry of grammars, so there is no second list to keep.
+# The package is ANSI only. Dialects are WebAssembly files, not compiled in or published as packages.
 with open("tree-sitter.json", encoding="utf-8") as _f:
-    _REGISTRY = json.load(_f)
-VERSION = _REGISTRY["metadata"]["version"]
-DIALECT_DIRS = [g["path"] for g in _REGISTRY["grammars"] if g["path"] != "."]
-EXTRAS = {
-    "core": ["tree-sitter~=0.25"],
-    **{d: [f"tree-sitter-sql-polyglot-{d}=={VERSION}"] for d in DIALECT_DIRS},
-}
-EXTRAS["all"] = [dep for d in DIALECT_DIRS for dep in EXTRAS[d]]
+    VERSION = json.load(_f)["metadata"]["version"]
+EXTRAS = {"core": ["tree-sitter~=0.25"]}
 
 
 class Build(build):
@@ -101,7 +92,7 @@ class EggInfo(egg_info):
         self.filelist.include("src/tree_sitter/*.h")
         # compiled into _binding by BuildExt, so not an Extension source
         self.filelist.include("src/scanner.c")
-        # setup.py reads the dialect list and version from here
+        # setup.py reads the version from here
         self.filelist.include("tree-sitter.json")
 
 

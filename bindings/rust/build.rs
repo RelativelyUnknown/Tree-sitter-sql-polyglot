@@ -13,7 +13,7 @@ fn inflate(src_dir: &Path, ident: &str, file: &str) -> PathBuf {
     println!("cargo:rerun-if-changed={}", blob_path.display());
 
     let compressed = fs::read(&blob_path).unwrap_or_else(|e| {
-        panic!("missing {}: {e} (run `node scripts/stage-packages.js cargo`)", blob_path.display())
+        panic!("missing {}: {e} (run `node scripts/compress-parsers.js`)", blob_path.display())
     });
 
     let mut out = Vec::new();

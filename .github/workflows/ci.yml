@@ -287,19 +287,12 @@ jobs:
               fi ;;
             node)
               npm ci
-              # The base is ANSI only; the postgres tests need its own package (scripts/stage-packages.js).
-              node scripts/stage-packages.js npm postgres
-              npm install --no-save ./packages/npm/postgres
-              node --test bindings/node/binding_test.js bindings/node/binding_postgres_test.js bindings/node/binding_missing_dialect_test.js ;;
+              node --test bindings/node/binding_test.js ;;
             python)
-              # The base is ANSI only; every dialect is its own package (scripts/stage-packages.js).
-              node scripts/stage-packages.js python
-              pip install ".[core]" ./packages/python/*
+              pip install ".[core]"
               python -m unittest discover -s bindings/python/tests -p "test_*.py" -v ;;
             rust)
-              # Each dialect is its own crate; staging copies in its blobs (scripts/stage-packages.js).
-              node scripts/stage-packages.js cargo postgres
-              cargo test --no-default-features --features postgres ;;
+              cargo test ;;
             c)
               cmake -S . -B build -DTREE_SITTER_SQL_POSTGRES=ON
               cmake --build build --config Release ;;

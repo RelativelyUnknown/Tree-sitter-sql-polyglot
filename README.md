@@ -19,9 +19,9 @@ mixes several dialects into one permissive grammar.
 ## Install
 
 ```bash
-pip install "tree-sitter-sql-polyglot[postgres]"         # the base is ANSI only; [all] installs every dialect
-npm install @relativelyunknown/tree-sitter-sql-polyglot @relativelyunknown/tree-sitter-sql-polyglot-postgres
-cargo add tree-sitter-sql-polyglot --features postgres   # or --features full for all 22
+pip install tree-sitter-sql-polyglot                      # the ANSI base; dialects are wasm files, see docs/usage.md
+npm install @relativelyunknown/tree-sitter-sql-polyglot
+cargo add tree-sitter-sql-polyglot
 go get github.com/relativelyunknown/tree-sitter-sql-polyglot/bindings/go/postgres
 ```
 
@@ -86,7 +86,6 @@ You need Node and the tree-sitter CLI (`npm install -g tree-sitter-cli`).
 
 ```bash
 npm install                  # unpacks the committed base parser and builds the base Node addon
-node scripts/inflate-parsers.js   # unpack every dialect parser (needed for staging a dialect package)
 npm run generate             # regenerate the base parser after editing grammar/
 npm run generate -- postgres # or a single dialect
 npm run generate:all         # or everything
